@@ -435,7 +435,7 @@ bool MainWindow::create(bool start_minimized_to_tray) {
         hInst, MAKEINTRESOURCEW(101), IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_DEFAULTCOLOR));
     HICON icon_small = static_cast<HICON>(LoadImageW(
         hInst, MAKEINTRESOURCEW(101), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR));
-    if (!icon_big) icon_big = LoadIconW(nullptr, IDI_APPLICATION);
+    if (!icon_big) icon_big = LoadIconA(nullptr, IDI_APPLICATION);
     if (!icon_small) icon_small = icon_big;
 
     WNDCLASSEXW wc{};
@@ -443,7 +443,7 @@ bool MainWindow::create(bool start_minimized_to_tray) {
     wc.lpfnWndProc = MainWindowWndProc;
     wc.hInstance = hInst;
     wc.lpszClassName = L"GamersRecorderMainWindowClass";
-    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    wc.hCursor = LoadCursorA(nullptr, IDC_ARROW);
     wc.hIcon = icon_big;
     wc.hIconSm = icon_small;
     RegisterClassExW(&wc);
