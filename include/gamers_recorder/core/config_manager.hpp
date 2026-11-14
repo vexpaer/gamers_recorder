@@ -32,8 +32,8 @@ struct HotkeyConflict {
 };
 
 struct GlobalConfig {
-    // Section 3.1 & 14.3: Recording Mode & Buffer Limits
-    RecordingMode recording_mode = RecordingMode::Background;
+    // Section 3.1 & 14.3: Recording Mode & Buffer Limits (Off by default on first launch)
+    RecordingMode recording_mode = RecordingMode::Off;
     uint32_t buffer_duration_sec = 1800;                     // 30 minutes
     uint64_t max_cache_bytes = 10ULL * 1024 * 1024 * 1024;   // 10 GB
     uint64_t manual_max_disk_bytes = 50ULL * 1024 * 1024 * 1024; // 50 GB limit for manual

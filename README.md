@@ -18,9 +18,9 @@ Always-on background recording. Zero performance overhead. Pure native C++20.
 
 ## Highlights
 
-- **Always-On Ring Buffer** — Continuously caches recent gameplay or desktop activity in 2-second keyframe-aligned segments with dual time & disk quotas.
+- **On-Demand & Ring Buffer** — Starts idle with zero background resource usage; toggle manual recording or opt into continuous 2-second keyframe-aligned ring buffering with dual time & disk quotas.
 - **Hardware-First Pipeline** — Direct3D 11 zero-copy capture (`Windows.Graphics.Capture` + `DXGI Desktop Duplication`) paired with `NVENC`, `AMD AMF`, and `Intel oneVPL` (`H.264` / `HEVC` / `AV1` / `HDR10`).
-- **Translucent In-Game HUD** — Summon the timeline anywhere with `Ctrl + Shift + Space`. Automatically excluded from self-capture (`WDA_EXCLUDEFROMCAPTURE`) without stealing focus.
+- **Steam-Style Dimmed Overlay** — Summon a centered, translucent video & timeline overlay over a dimmed backdrop anywhere with `Ctrl + Shift + Space` (`WDA_EXCLUDEFROMCAPTURE`), plus a subtle corner `REC` indicator.
 - **Lossless Instant Clips** — Mark highlights, scrub frame-by-frame, trim non-destructively, and export MP4 via direct stream copy in milliseconds.
 - **QR & Ephemeral Sharing** — Built-in LAN HTTP server with instant QR pairing for mobile devices and revocable 48-hour share links.
 - **Zero Bloat** — Single native executable (`< 2 MB`). No Electron, no Chromium, no admin privileges required.
@@ -35,7 +35,7 @@ Always-on background recording. Zero performance overhead. Pure native C++20.
 | **Add Timeline Marker** | `Ctrl + F12` |
 | **Save Last 30 Seconds** | `Ctrl + Shift + F11` |
 | **Save Last 5 Minutes** | `Ctrl + Shift + F12` |
-| **Toggle Floating HUD** | `Ctrl + Shift + Space` |
+| **Toggle Overlay** | `Ctrl + Shift + Space` |
 | **Pause / Resume Recording** | `Ctrl + Shift + F10` |
 | **Capture Screenshot** | `Ctrl + Shift + S` |
 
@@ -58,7 +58,7 @@ gamers_recorder_emit_event(&ev);
 
 ## Install
 
-Download [`gamers_recorder-setup-0.1.1-x64.exe`](https://github.com/vexpaer/gamers_recorder/releases/latest) or extract the portable archive [`gamers_recorder-0.1.1-win-x64.zip`](https://github.com/vexpaer/gamers_recorder/releases/latest).
+Download [`gamers_recorder-setup-0.1.2-x64.exe`](https://github.com/vexpaer/gamers_recorder/releases/latest) or extract the portable archive [`gamers_recorder-0.1.2-win-x64.zip`](https://github.com/vexpaer/gamers_recorder/releases/latest).
 
 ### Build from Source
 

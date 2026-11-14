@@ -57,7 +57,7 @@ enum class UiControlId : uint32_t {
     EdStepForward = 304,
     EdFastForward5s = 305,
     EdNextEvent = 306,
-    EdCycleSpeed = 307,
+    EdSpeedDropdown = 307,
     EdEmitDemoSdkEvent = 308,
     EdBeginClipDraft = 310,
     EdSetClipStart = 311,
@@ -71,27 +71,63 @@ enum class UiControlId : uint32_t {
     EdRevokeShare = 322,
     EdCloseShareModal = 323,
 
-    // Settings Interactive Toggles & Selectors
-    SetCycleRecordingMode = 400,
-    SetCycleCaptureTarget = 401,
-    SetCycleResolution = 402,
-    SetCycleFrameRate = 403,
-    SetCycleVideoCodec = 404,
-    SetCycleQualityBitrate = 405,
-    SetToggleHdr = 406,
-    SetToggleCursor = 407,
-    SetCycleBufferDuration = 408,
-    SetCycleBufferSize = 409,
-    SetToggleSystemAudio = 410,
-    SetToggleMicAudio = 411,
-    SetToggleHudExpanded = 412,
-    SetCycleHudOpacity = 413,
-    SetToggleHudClickThrough = 414,
-    SetToggleAutostart = 415,
-    SetToggleMinimizeToTray = 416,
-    SetTogglePauseOnLock = 417,
-    SetAddSampleAppProfile = 418,
-    SetResetDefaults = 419
+    // Settings Secondary Sub-Tabs
+    SetSubGeneralStorage = 400,
+    SetSubVideoCapture = 401,
+    SetSubAudio = 402,
+    SetSubOverlay = 403,
+    SetSubShortcuts = 404,
+    SetSubAppProfiles = 405,
+
+    // Settings Dropdown Triggers & Buttons
+    SetDropRecordingMode = 410,
+    SetBrowseMediaDir = 411,
+    SetOpenMediaDir = 412,
+    SetBrowseScreenshotDir = 413,
+    SetDropBufferDuration = 414,
+    SetDropBufferSize = 415,
+    SetDropLowDiskThreshold = 416,
+    SetDropScreenshotFormat = 417,
+    SetToggleAutostart = 418,
+    SetToggleMinimizeToTray = 419,
+    SetTogglePauseOnLock = 420,
+
+    SetDropCaptureTarget = 430,
+    SetDropResolution = 431,
+    SetDropFrameRate = 432,
+    SetDropVideoCodec = 433,
+    SetDropEncoderBackend = 434,
+    SetDropQualityBitrate = 435,
+    SetToggleHdr = 436,
+    SetToggleCursor = 437,
+    SetToggleSoftwareFallback = 438,
+
+    SetToggleSystemAudio = 440,
+    SetDropGameAudioOnly = 441,
+    SetDropSystemVolume = 442,
+    SetToggleMicAudio = 443,
+    SetDropMicVolume = 444,
+    SetToggleMicMono = 445,
+    SetToggleMicAutoGain = 446,
+    SetDropAudioSampleRate = 447,
+    SetDropAudioBitrate = 448,
+
+    SetDropOverlayStyle = 450,
+    SetDropBackdropDim = 451,
+    SetDropHudOpacity = 452,
+    SetToggleRecCornerBadge = 453,
+    SetToggleHotkeyNotif = 454,
+    SetToggleExcludeCapture = 455,
+    SetToggleHudClickThrough = 456,
+
+    SetRebindHotkeyBase = 460,  // item_id = HotkeyAction enum int
+    SetRestoreDefaultHotkeys = 469,
+
+    SetAddExeProfilePicker = 470,
+    SetAddSampleAppProfile = 471,
+    SetCycleAppProfileModeBase = 475,  // item_id = profile index
+    SetDeleteAppProfileBase = 485,     // item_id = profile index
+    SetResetDefaults = 499
 };
 
 struct UiClickableButton {
@@ -106,6 +142,17 @@ struct UiClickableButton {
     bool danger = false;
     bool active = false;
     bool is_toggle = false;
+    bool is_dropdown = false;
+};
+
+struct DropdownOption {
+    int32_t value = 0;
+    std::wstring label;
+    bool selected = false;
+    int32_t x = 0;
+    int32_t y = 0;
+    int32_t w = 0;
+    int32_t h = 0;
 };
 
 class MainWindow {
@@ -149,6 +196,7 @@ public:
 
     bool is_visible() const { return visible_; }
     MainViewTab active_tab() const { return active_tab_; }
+    SettingsSubTab active_settings_subtab() const { return settings_sub_tab_; }
     uint64_t native_handle() const { return hwnd_; }
 
     void set_status_banner(const std::string& message);
@@ -159,13 +207,17 @@ public:
     void on_mouse_down(int32_t x, int32_t y, bool right_button);
     void on_mouse_move(int32_t x, int32_t y, bool left_button_held);
     void on_mouse_up();
+    bool on_key_down(uint32_t vk_code);
     void on_timer();
     void on_hotkey(int hotkey_id);
     void on_tray_notification(uint32_t lparam_msg);
     void on_session_change(uint32_t state_code);
 
 private:
-    void execute_control(UiControlId id, int64_t item_id);
+    void execute_control(UiControlId id, int64_t item_id, const UiClickableButton* anchor = nullptr);
+    void open_dropdown(UiControlId owner_id, int64_t item_id, const UiClickableButton& anchor, std::vector<DropdownOption> options);
+    void apply_dropdown_selection(UiControlId owner_id, int64_t item_id, int32_t value);
+    void close_dropdown();
     void seek_timeline_from_x(int32_t x);
 
     ConfigManager& config_mgr_;
@@ -184,6 +236,7 @@ private:
     uint64_t hwnd_ = 0;
     bool visible_ = false;
     MainViewTab active_tab_ = MainViewTab::Library;
+    SettingsSubTab settings_sub_tab_ = SettingsSubTab::GeneralStorage;
     int32_t library_filter_mode_ = 0;  // 0=All, 1=Sessions, 2=Clips, 3=Screenshots
     std::string status_banner_;
 
@@ -192,6 +245,17 @@ private:
     bool scrubbing_timeline_ = false;
     int32_t hover_x_ = -1;
     int32_t hover_y_ = -1;
+    uint32_t pulse_tick_ = 0;
+
+    // Floating Popup Dropdown Menu state
+    bool dropdown_open_ = false;
+    UiControlId dropdown_owner_id_ = UiControlId::TabLibrary;
+    int64_t dropdown_item_id_ = 0;
+    ScreenRect dropdown_rect_{0, 0, 220, 120};
+    std::vector<DropdownOption> dropdown_options_;
+
+    // Interactive Hotkey Capture state
+    std::optional<HotkeyAction> capturing_hotkey_;
 
     // Share QR modal state in Clip Editor
     bool share_modal_open_ = false;

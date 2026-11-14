@@ -257,6 +257,9 @@ JsonValue ConfigManager::to_json(const GlobalConfig& cfg) {
     audio["mic_device_name"] = cfg.audio.microphone_input.device_name;
     audio["bitrate_kbps"] = cfg.audio.bitrate_kbps;
     audio["sample_rate_hz"] = cfg.audio.sample_rate_hz;
+    audio["game_audio_only"] = cfg.audio.game_audio_only;
+    audio["mic_force_mono"] = cfg.audio.mic_force_mono;
+    audio["mic_auto_gain"] = cfg.audio.mic_auto_gain;
     root["audio"] = audio;
 
     JsonValue hud = JsonValue::make_object();
@@ -270,6 +273,9 @@ JsonValue ConfigManager::to_json(const GlobalConfig& cfg) {
     hud["auto_hide_seconds"] = cfg.hud.auto_hide_seconds;
     hud["mouse_click_through"] = cfg.hud.mouse_click_through;
     hud["exclude_from_capture"] = cfg.hud.exclude_from_capture;
+    hud["full_screen_dim_overlay"] = cfg.hud.full_screen_dim_overlay;
+    hud["backdrop_dim_opacity"] = static_cast<double>(cfg.hud.backdrop_dim_opacity);
+    hud["show_rec_corner_badge"] = cfg.hud.show_rec_corner_badge;
     root["hud"] = hud;
 
     root["clip_suggest_pre_ms"] = cfg.clip_suggest_pre_ms;
@@ -330,7 +336,7 @@ GlobalConfig ConfigManager::from_json(const JsonValue& root) {
     cfg.hotkeys = default_hotkeys();
     if (!root.is_object()) return cfg;
 
-    cfg.recording_mode = recording_mode_from_string(root["recording_mode"].as_string("Background"));
+    cfg.recording_mode = recording_mode_from_string(root["recording_mode"].as_string("Off"));
     cfg.buffer_duration_sec = static_cast<uint32_t>(root["buffer_duration_sec"].as_uint64(1800));
     cfg.max_cache_bytes = root["max_cache_bytes"].as_uint64(10ULL * 1024 * 1024 * 1024);
     cfg.manual_max_disk_bytes = root["manual_max_disk_bytes"].as_uint64(50ULL * 1024 * 1024 * 1024);
@@ -377,20 +383,26 @@ GlobalConfig ConfigManager::from_json(const JsonValue& root) {
         cfg.audio.microphone_input.device_name = a["mic_device_name"].as_string("Default Microphone");
         cfg.audio.bitrate_kbps = static_cast<uint32_t>(a["bitrate_kbps"].as_uint64(160));
         cfg.audio.sample_rate_hz = static_cast<uint32_t>(a["sample_rate_hz"].as_uint64(48000));
+        cfg.audio.game_audio_only = a["game_audio_only"].as_bool(true);
+        cfg.audio.mic_force_mono = a["mic_force_mono"].as_bool(false);
+        cfg.audio.mic_auto_gain = a["mic_auto_gain"].as_bool(true);
     }
 
     if (root.contains("hud")) {
         const auto& h = root["hud"];
-        cfg.hud.opacity = static_cast<float>(h["opacity"].as_double(0.88));
-        cfg.hud.corner_radius_px = static_cast<int32_t>(h["corner_radius_px"].as_int64(12));
+        cfg.hud.opacity = static_cast<float>(h["opacity"].as_double(0.94));
+        cfg.hud.corner_radius_px = static_cast<int32_t>(h["corner_radius_px"].as_int64(14));
         cfg.hud.always_on_top = h["always_on_top"].as_bool(true);
         cfg.hud.pos_x = static_cast<int32_t>(h["pos_x"].as_int64(60));
         cfg.hud.pos_y = static_cast<int32_t>(h["pos_y"].as_int64(60));
-        cfg.hud.expanded_mode = h["expanded_mode"].as_bool(false);
+        cfg.hud.expanded_mode = h["expanded_mode"].as_bool(true);
         cfg.hud.auto_hide = h["auto_hide"].as_bool(false);
         cfg.hud.auto_hide_seconds = static_cast<uint32_t>(h["auto_hide_seconds"].as_uint64(8));
         cfg.hud.mouse_click_through = h["mouse_click_through"].as_bool(false);
         cfg.hud.exclude_from_capture = h["exclude_from_capture"].as_bool(true);
+        cfg.hud.full_screen_dim_overlay = h["full_screen_dim_overlay"].as_bool(true);
+        cfg.hud.backdrop_dim_opacity = static_cast<float>(h["backdrop_dim_opacity"].as_double(0.72));
+        cfg.hud.show_rec_corner_badge = h["show_rec_corner_badge"].as_bool(true);
     }
 
     cfg.clip_suggest_pre_ms = static_cast<uint32_t>(root["clip_suggest_pre_ms"].as_uint64(15000));

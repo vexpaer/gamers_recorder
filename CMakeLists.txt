@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(gamers_recorder VERSION 0.1.1 LANGUAGES C CXX)
+project(gamers_recorder VERSION 0.1.2 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -73,8 +73,10 @@ if(WIN32)
         user32
         gdi32
         shell32
+        comdlg32
         advapi32
         ole32
+        uuid
         d3d11
         dxgi
         d2d1
@@ -86,12 +88,15 @@ if(WIN32)
         mfreadwrite
         mfuuid
     )
+    set(WIN32_APP_RESOURCE "${CMAKE_CURRENT_SOURCE_DIR}/resources/app.rc")
+else()
+    set(WIN32_APP_RESOURCE "")
 endif()
 
-add_executable(gamers_recorder src/app/main.cpp)
+add_executable(gamers_recorder src/app/main.cpp ${WIN32_APP_RESOURCE})
 target_link_libraries(gamers_recorder PRIVATE gamers_recorder_core)
 
-add_executable(gamers_recorder_installer src/app/installer_main.cpp)
+add_executable(gamers_recorder_installer src/app/installer_main.cpp ${WIN32_APP_RESOURCE})
 target_link_libraries(gamers_recorder_installer PRIVATE gamers_recorder_core)
 
 if(WIN32 AND MSVC)

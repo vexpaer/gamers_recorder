@@ -23,6 +23,8 @@ public:
 
     RingBufferManager(MediaDatabase& db, std::filesystem::path storage_root);
 
+    void set_storage_root(std::filesystem::path storage_root);
+    std::filesystem::path storage_root() const { return storage_root_; }
     void set_limits(uint32_t max_duration_sec, uint64_t max_cache_bytes, uint64_t low_disk_threshold_bytes);
     void set_low_disk_callback(LowDiskCallback cb);
 

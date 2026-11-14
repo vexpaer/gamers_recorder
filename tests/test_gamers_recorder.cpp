@@ -24,8 +24,8 @@ bool test_config_and_app_profiles(const std::filesystem::path& tmp_dir) {
     ConfigManager mgr(cfg_path);
     GlobalConfig def = mgr.get_config();
 
-    // Section 14.3 Default values verification
-    GR_ASSERT(def.recording_mode == RecordingMode::Background);
+    // Section 14.3 Default values verification (Off by default on startup)
+    GR_ASSERT(def.recording_mode == RecordingMode::Off);
     GR_ASSERT(def.buffer_duration_sec == 1800);  // 30 minutes
     GR_ASSERT(def.max_cache_bytes == 10ULL * 1024 * 1024 * 1024);  // 10 GB
     GR_ASSERT(def.resolution == ResolutionPreset::P1080);
@@ -35,6 +35,7 @@ bool test_config_and_app_profiles(const std::filesystem::path& tmp_dir) {
     GR_ASSERT(def.audio.bitrate_kbps == 160);
     GR_ASSERT(def.allow_software_fallback == false);  // Section 12.2
     GR_ASSERT(def.share_link_expiry_hours == 48);     // Section 10
+    GR_ASSERT(def.hud.full_screen_dim_overlay == true);
 
     // Section 3.4 Per-application profile
     AppProfile cs2;
@@ -64,7 +65,7 @@ bool test_config_and_app_profiles(const std::filesystem::path& tmp_dir) {
     GR_ASSERT(resolved_bank.mode == RecordingMode::Off);
 
     auto resolved_unknown = loaded.resolve_effective_profile("notepad.exe");
-    GR_ASSERT(resolved_unknown.mode == RecordingMode::Background);
+    GR_ASSERT(resolved_unknown.mode == RecordingMode::Off);
     GR_ASSERT(resolved_unknown.fps == FrameRatePreset::FPS60);
 
     std::cout << "[PASS] test_config_and_app_profiles\n";
@@ -376,9 +377,13 @@ bool test_ui_tray_screenshots_and_search(const std::filesystem::path& tmp_dir) {
     RecorderOrchestrator app(tmp_dir / "ui_search_test");
     GR_ASSERT(app.initialize(true));
     GR_ASSERT(!app.main_window().is_visible());  // Started minimized to tray
+    GR_ASSERT(app.state() == RecordingState::Idle);  // Does NOT auto-record on startup
+    GR_ASSERT(app.set_recording_mode(RecordingMode::Background));
+    GR_ASSERT(app.state() == RecordingState::BackgroundRecording);
 
-    // Floating HUD compact & expanded mode + capture exclusion (Section 6)
+    // Floating HUD Steam Overlay & capture exclusion (Section 6)
     GR_ASSERT(app.hud().is_excluded_from_capture());
+    GR_ASSERT(app.hud().is_full_screen_overlay());
     app.hud().show();
     GR_ASSERT(app.hud().is_visible());
     app.hud().set_expanded_mode(true);
@@ -387,6 +392,10 @@ bool test_ui_tray_screenshots_and_search(const std::filesystem::path& tmp_dir) {
     GR_ASSERT(app.hud().opacity() > 0.74f && app.hud().opacity() < 0.76f);
     app.hud().set_mouse_click_through(true);
     GR_ASSERT(app.hud().is_mouse_click_through());
+
+    // Storage root switching support
+    app.ring_buffer().set_storage_root(tmp_dir / "custom_media");
+    GR_ASSERT(app.ring_buffer().storage_root() == (tmp_dir / "custom_media"));
 
     // MainWindow tab switching & close-to-tray behavior (Section 2, 11.3, 16)
     app.main_window().show_and_Switch_tab(MainViewTab::ClipEditor);

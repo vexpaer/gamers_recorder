@@ -11,6 +11,12 @@ RingBufferManager::RingBufferManager(MediaDatabase& db, std::filesystem::path st
     std::filesystem::create_directories(storage_root_ / "segments", ec);
 }
 
+void RingBufferManager::set_storage_root(std::filesystem::path storage_root) {
+    storage_root_ = std::move(storage_root);
+    std::error_code ec;
+    std::filesystem::create_directories(storage_root_ / "segments", ec);
+}
+
 void RingBufferManager::set_limits(uint32_t max_duration_sec, uint64_t max_cache_bytes, uint64_t low_disk_threshold_bytes) {
     max_duration_sec_ = max_duration_sec;
     max_cache_bytes_ = max_cache_bytes;

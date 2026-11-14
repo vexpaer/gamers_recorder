@@ -28,8 +28,8 @@ std::wstring utf8_to_wide(const std::string& str) {
     return out;
 }
 
-// Renders a crisp 32x32 projector/camera squircle icon (📽️) with a live status badge dot
-HICON create_projector_app_icon(RecordingState state) {
+// Renders a crisp 32x32 white-background projector squircle icon (📽️) with a live status badge dot
+HICON create_projector_app_icon(RecordingState state, bool include_status_dot) {
     constexpr int kSize = 32;
     BITMAPV5HEADER bi{};
     bi.bV5Size = sizeof(BITMAPV5HEADER);
@@ -60,7 +60,7 @@ HICON create_projector_app_icon(RecordingState state) {
     // Status dot color
     uint8_t dot_r = 48, dot_g = 209, dot_b = 88;  // Apple green (Background)
     if (state == RecordingState::ManualRecording) {
-        dot_r = 255; dot_g = 69; dot_b = 58;     // Apple red
+        dot_r = 255; dot_g = 59; dot_b = 48;     // Vivid Apple red
     } else if (state == RecordingState::Paused) {
         dot_r = 255; dot_g = 159; dot_b = 10;    // Apple amber
     } else if (state == RecordingState::Idle) {
@@ -73,43 +73,48 @@ HICON create_projector_app_icon(RecordingState state) {
         for (int x = 0; x < kSize; ++x) {
             uint32_t color = 0x00000000;
 
-            // Rounded squircle (2..29)
-            if (x >= 2 && x <= 29 && y >= 2 && y <= 29) {
+            // Pure White Apple Rounded Squircle (1..30) — stands out cleanly against black taskbar
+            if (x >= 1 && x <= 30 && y >= 1 && y <= 30) {
                 int cx = (x < 7) ? 7 : (x > 24 ? 24 : x);
                 int cy = (y < 7) ? 7 : (y > 24 ? 24 : y);
                 int dist2 = (x - cx) * (x - cx) + (y - cy) * (y - cy);
-                if (dist2 <= 25) {
-                    color = make_argb(255, 22, 22, 28);
-                    // Subtle top border highlight
-                    if (dist2 >= 18) {
-                        color = make_argb(255, 48, 48, 60);
+                if (dist2 <= 36) {
+                    color = make_argb(255, 255, 255, 255);
+                    if (dist2 >= 28) {
+                        color = make_argb(255, 220, 224, 232);
                     }
                 }
             }
 
-            // Two film reels on top of projector (📽️)
+            // Two film reels on top of projector (📽️) in dark graphite (#18181B)
             int d_reel1 = (x - 10) * (x - 10) + (y - 10) * (y - 10);
-            int d_reel2 = (x - 18) * (x - 18) + (y - 10) * (y - 10);
-            if ((d_reel1 <= 13 && d_reel1 >= 3) || (d_reel2 <= 13 && d_reel2 >= 3)) {
-                color = make_argb(255, 245, 245, 247);
+            int d_reel2 = (x - 19) * (x - 19) + (y - 10) * (y - 10);
+            if ((d_reel1 <= 16 && d_reel1 >= 3) || (d_reel2 <= 16 && d_reel2 >= 3)) {
+                color = make_argb(255, 24, 24, 27);
             }
 
-            // Projector body (7..20, 14..22)
-            if (x >= 7 && x <= 20 && y >= 14 && y <= 22) {
-                color = make_argb(255, 245, 245, 247);
+            // Projector body (6..21, 14..23)
+            if (x >= 6 && x <= 21 && y >= 14 && y <= 23) {
+                color = make_argb(255, 24, 24, 27);
+                // Red REC indicator LED on projector body
+                if ((x - 11) * (x - 11) + (y - 18) * (y - 18) <= 3) {
+                    color = make_argb(255, 255, 59, 48);
+                }
             }
 
-            // Projector lens cone (21..25, 15..21)
-            if (x >= 21 && x <= 25 && y >= 15 && y <= 21) {
+            // Projector lens cone (22..26, 15..22) in Apple Blue (#0A84FF)
+            if (x >= 22 && x <= 26 && y >= 15 && y <= 22) {
                 color = make_argb(255, 10, 132, 255);
             }
 
-            // Live status badge dot at bottom-right (center 25, 25, radius 5)
-            int d_dot = (x - 25) * (x - 25) + (y - 25) * (y - 25);
-            if (d_dot <= 25) {
-                color = make_argb(255, dot_r, dot_g, dot_b);
-            } else if (d_dot <= 34) {
-                color = make_argb(255, 14, 14, 18);
+            // Live status badge dot at bottom-right (center 25, 25)
+            if (include_status_dot) {
+                int d_dot = (x - 25) * (x - 25) + (y - 25) * (y - 25);
+                if (d_dot <= 25) {
+                    color = make_argb(255, dot_r, dot_g, dot_b);
+                } else if (d_dot <= 36) {
+                    color = make_argb(255, 255, 255, 255);
+                }
             }
 
             px[y * kSize + x] = color;
@@ -146,20 +151,23 @@ bool TrayController::initialize(uint64_t owner_hwnd, RecordingState initial_stat
 
 #ifdef _WIN32
     if (owner_hwnd != 0) {
-        HICON icon = create_projector_app_icon(initial_state);
-        SendMessageW(reinterpret_cast<HWND>(owner_hwnd), WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(icon));
-        SendMessageW(reinterpret_cast<HWND>(owner_hwnd), WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(icon));
+        HICON app_icon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(101));
+        if (!app_icon) app_icon = create_projector_app_icon(initial_state, false);
+        SendMessageW(reinterpret_cast<HWND>(owner_hwnd), WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(app_icon));
+        SendMessageW(reinterpret_cast<HWND>(owner_hwnd), WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(app_icon));
 
+        HICON tray_icon = create_projector_app_icon(initial_state, true);
         NOTIFYICONDATAW nid{};
         nid.cbSize = sizeof(nid);
         nid.hWnd = reinterpret_cast<HWND>(owner_hwnd);
         nid.uID = kTrayIconId;
         nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
         nid.uCallbackMessage = kWmTrayCallback;
-        nid.hIcon = icon;
+        nid.hIcon = tray_icon;
         std::wstring wtip = utf8_to_wide(tooltip_text());
         std::wcsncpy(nid.szTip, wtip.c_str(), sizeof(nid.szTip) / sizeof(wchar_t) - 1);
         Shell_NotifyIconW(NIM_ADD, &nid);
+        DestroyIcon(tray_icon);
         WTSRegisterSessionNotification(reinterpret_cast<HWND>(owner_hwnd), NOTIFY_FOR_THIS_SESSION);
     }
 #endif
@@ -189,7 +197,7 @@ void TrayController::update_state(RecordingState state, const std::string& statu
     switch (state) {
         case RecordingState::Idle: state_label = "未录制"; break;
         case RecordingState::BackgroundRecording: state_label = "后台录制中"; break;
-        case RecordingState::ManualRecording: state_label = "手动录制中"; break;
+        case RecordingState::ManualRecording: state_label = "手动录制中 (REC)"; break;
         case RecordingState::Paused: state_label = "已暂停"; break;
         case RecordingState::Error: state_label = "异常"; break;
         case RecordingState::LowDiskSpace: state_label = "磁盘空间不足"; break;
@@ -201,17 +209,17 @@ void TrayController::update_state(RecordingState state, const std::string& statu
 
 #ifdef _WIN32
     if (initialized_ && owner_hwnd_ != 0) {
-        HICON icon = create_projector_app_icon(state);
+        HICON tray_icon = create_projector_app_icon(state, true);
         NOTIFYICONDATAW nid{};
         nid.cbSize = sizeof(nid);
         nid.hWnd = reinterpret_cast<HWND>(owner_hwnd_);
         nid.uID = kTrayIconId;
         nid.uFlags = NIF_TIP | NIF_ICON;
-        nid.hIcon = icon;
+        nid.hIcon = tray_icon;
         std::wstring wtip = utf8_to_wide(tooltip_);
         std::wcsncpy(nid.szTip, wtip.c_str(), sizeof(nid.szTip) / sizeof(wchar_t) - 1);
         Shell_NotifyIconW(NIM_MODIFY, &nid);
-        DestroyIcon(icon);
+        DestroyIcon(tray_icon);
     }
 #endif
 }

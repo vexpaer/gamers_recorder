@@ -55,7 +55,9 @@ bool RecorderOrchestrator::initialize(bool start_minimized_to_tray) {
     recovery_report_ = db_.recover_unclosed_sessions();
 
     auto cfg = config_.get_config();
+    ring_buffer_.set_storage_root(cfg.media_library_dir);
     ring_buffer_.set_limits(cfg.buffer_duration_sec, cfg.max_cache_bytes, cfg.low_disk_space_threshold_bytes);
+    screenshots_.set_default_directory(cfg.screenshot_dir);
 
     wire_callbacks();
 
@@ -72,13 +74,15 @@ bool RecorderOrchestrator::initialize(bool start_minimized_to_tray) {
 
     initialized_ = true;
 
-    // Section 3.1: Automatically start background recording if configured
+    // Section 3.1: Only start background recording automatically if explicitly enabled by user
     if (cfg.recording_mode == RecordingMode::Background) {
         start_background_recording("Windows Desktop", "explorer.exe");
         pump_capture_tick();
         clip_editor_.begin_clip_at_playhead();
-    } else if (cfg.recording_mode == RecordingMode::Off) {
-        set_recording_mode(RecordingMode::Off);
+    } else {
+        state_ = RecordingState::Idle;
+        tray_.update_state(state_, "就绪 (未录制)");
+        hud_.update_recording_metrics(state_, 0, 0);
     }
 
     main_window_.render();
@@ -111,15 +115,29 @@ void RecorderOrchestrator::wire_callbacks() {
     host_cbs.on_timer_tick = [this]() {
         if (state_ == RecordingState::BackgroundRecording || state_ == RecordingState::ManualRecording) {
             pump_capture_tick();
-            auto snap = timeline_.get_snapshot();
-            int64_t sess_dur = std::max<int64_t>(0, snap.latest_live_ms - snap.earliest_playable_ms);
-            int64_t buf_dur = db_.get_unprotected_background_duration_ms();
-            hud_.update_recording_metrics(state_, sess_dur, buf_dur);
         }
+        auto snap = timeline_.get_snapshot();
+        int64_t sess_dur = std::max<int64_t>(0, snap.latest_live_ms - snap.earliest_playable_ms);
+        int64_t buf_dur = db_.get_unprotected_background_duration_ms();
+        hud_.update_recording_metrics(state_, sess_dur, buf_dur);
     };
     host_cbs.on_hotkey_id = [this](int id) { hotkeys_.handle_hotkey_id(id); };
     host_cbs.on_session_lock = [this](bool locked) { on_session_lock_changed(locked); };
-    host_cbs.on_apply_config = [this]() { set_recording_mode(config_.get_config().recording_mode); };
+    host_cbs.on_apply_config = [this]() {
+        auto cur = config_.get_config();
+        ring_buffer_.set_storage_root(cur.media_library_dir);
+        ring_buffer_.set_limits(cur.buffer_duration_sec, cur.max_cache_bytes, cur.low_disk_space_threshold_bytes);
+        screenshots_.set_default_directory(cur.screenshot_dir);
+        hotkeys_.register_all(main_window_.native_handle());
+        hud_.refresh_rec_badge_visibility();
+        if (cur.recording_mode == RecordingMode::Off && state_ != RecordingState::Idle) {
+            set_recording_mode(RecordingMode::Off);
+        } else if (cur.recording_mode == RecordingMode::Background && state_ != RecordingState::BackgroundRecording) {
+            set_recording_mode(RecordingMode::Background);
+        } else if (cur.recording_mode == RecordingMode::Manual && state_ == RecordingState::BackgroundRecording) {
+            stop_recording();
+        }
+    };
     host_cbs.on_request_exit = [this]() {
         shutdown();
 #ifdef _WIN32
@@ -154,16 +172,23 @@ void RecorderOrchestrator::wire_callbacks() {
         switch (act) {
             case HudButtonAction::AddMarker:
                 timeline_.add_user_marker(0, "HUD Marker");
-                main_window_.set_status_banner("✓ 已通过悬浮面板添加时间轴标记");
+                main_window_.set_status_banner("已通过覆盖层添加时间轴标记");
                 break;
             case HudButtonAction::SaveRecentClip:
                 clip_editor_.save_recent_seconds(30, "HUD Quick Clip");
-                main_window_.set_status_banner("✓ 已通过悬浮面板保存最近 30 秒片段");
+                main_window_.set_status_banner("已通过覆盖层保存最近 30 秒片段");
                 break;
             case HudButtonAction::TogglePauseResume:
                 toggle_pause_resume();
                 break;
+            case HudButtonAction::TakeScreenshot:
+                handle_hotkey_action(HotkeyAction::TakeScreenshot);
+                break;
+            case HudButtonAction::ToggleManualRecording:
+                handle_hotkey_action(HotkeyAction::ToggleManualRecording);
+                break;
             case HudButtonAction::OpenClipEditorWindow:
+                hud_.hide();
                 main_window_.show_and_Switch_tab(MainViewTab::ClipEditor);
                 break;
             default:
@@ -253,6 +278,7 @@ bool RecorderOrchestrator::start_background_recording(const std::string& app_nam
     active_exe_name_ = exe_name;
     state_ = RecordingState::BackgroundRecording;
     tray_.update_state(state_, app_name);
+    hud_.update_recording_metrics(state_, 0, db_.get_unprotected_background_duration_ms());
     return true;
 }
 
@@ -307,6 +333,7 @@ bool RecorderOrchestrator::start_manual_recording(const std::string& app_name, c
     active_exe_name_ = exe_name;
     state_ = RecordingState::ManualRecording;
     tray_.update_state(state_, app_name);
+    hud_.update_recording_metrics(state_, 0, db_.get_unprotected_background_duration_ms());
     return true;
 }
 
@@ -322,6 +349,7 @@ void RecorderOrchestrator::stop_recording() {
     }
     state_ = RecordingState::Idle;
     tray_.update_state(state_);
+    hud_.update_recording_metrics(state_, 0, db_.get_unprotected_background_duration_ms());
 }
 
 void RecorderOrchestrator::pause_recording() {
@@ -329,6 +357,7 @@ void RecorderOrchestrator::pause_recording() {
         state_before_pause_ = state_;
         state_ = RecordingState::Paused;
         tray_.update_state(state_);
+        hud_.update_recording_metrics(state_, 0, db_.get_unprotected_background_duration_ms());
     }
 }
 
@@ -336,6 +365,7 @@ void RecorderOrchestrator::resume_recording() {
     if (state_ == RecordingState::Paused) {
         state_ = state_before_pause_;
         tray_.update_state(state_);
+        hud_.update_recording_metrics(state_, 0, db_.get_unprotected_background_duration_ms());
     }
 }
 
@@ -482,6 +512,8 @@ bool RecorderOrchestrator::run_self_test(const std::filesystem::path& temp_dir) 
     {
         RecorderOrchestrator app(temp_dir);
         if (!app.initialize(true)) return false;
+        if (app.state() != RecordingState::Idle) return false;
+        if (!app.set_recording_mode(RecordingMode::Background)) return false;
         if (app.state() != RecordingState::BackgroundRecording) return false;
 
         int64_t t0 = 1700000000000LL;

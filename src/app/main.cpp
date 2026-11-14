@@ -41,7 +41,7 @@ int main(int argc, char* argv[]) {
     // Single-instance guard: if already running in tray, bring existing window to front
     HANDLE single_instance_mutex = CreateMutexW(nullptr, TRUE, L"Local\\GamersRecorderSingleInstanceMutex");
     if (single_instance_mutex && GetLastError() == ERROR_ALREADY_EXISTS) {
-        if (HWND existing = FindWindowA("GamersRecorderMainWindowClass", nullptr)) {
+        if (HWND existing = FindWindowW(L"GamersRecorderMainWindowClass", nullptr)) {
             ShowWindow(existing, SW_RESTORE);
             ShowWindow(existing, SW_SHOW);
             SetForegroundWindow(existing);

@@ -8,7 +8,7 @@
 
 namespace gamers_recorder {
 
-inline constexpr const char* kAppVersion = "0.1.1";
+inline constexpr const char* kAppVersion = "0.1.2";
 inline constexpr const char* kAppName = "gamers_recorder";
 inline constexpr const char* kIpcPipeName = R"(\\.\pipe\gamers_recorder_events)";
 
@@ -122,6 +122,16 @@ enum class MainViewTab {
     Settings = 2
 };
 
+// Secondary Settings Sub-Menu Categories
+enum class SettingsSubTab {
+    GeneralStorage = 0,
+    VideoCapture = 1,
+    Audio = 2,
+    Overlay = 3,
+    Shortcuts = 4,
+    AppProfiles = 5
+};
+
 struct ScreenRect {
     int32_t x = 0;
     int32_t y = 0;
@@ -151,20 +161,26 @@ struct AudioSettings {
     AudioTrackConfig microphone_input{false, 1.0f, "default", "Default Microphone"};
     uint32_t bitrate_kbps = 160;
     uint32_t sample_rate_hz = 48000;
+    bool game_audio_only = true;
+    bool mic_force_mono = false;
+    bool mic_auto_gain = true;
 };
 
-// Section 6: Floating HUD Settings
+// Section 6: Floating HUD / Steam-Style Overlay Settings
 struct FloatingHudSettings {
-    float opacity = 0.88f;
-    int32_t corner_radius_px = 12;
+    float opacity = 0.94f;
+    int32_t corner_radius_px = 14;
     bool always_on_top = true;
     int32_t pos_x = 60;
     int32_t pos_y = 60;
-    bool expanded_mode = false;
+    bool expanded_mode = true;
     bool auto_hide = false;
     uint32_t auto_hide_seconds = 8;
     bool mouse_click_through = false;
     bool exclude_from_capture = true;
+    bool full_screen_dim_overlay = true;
+    float backdrop_dim_opacity = 0.72f;
+    bool show_rec_corner_badge = true;
 };
 
 // Section 3.4: Per-Application Independent Configuration
