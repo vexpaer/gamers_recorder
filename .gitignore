@@ -1,0 +1,13 @@
+build/
+dist/
+gamers_recorder_data/
+gamers_recorder_media/
+gamers_recorder_installed/
+*.sqlite3
+*.sqlite3-shm
+*.sqlite3-wal
+*.mp4
+*.png
+*.jpg
+config.json
+.DS_Store
