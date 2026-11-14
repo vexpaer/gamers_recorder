@@ -11,8 +11,11 @@
 #include "gamers_recorder/ui/floating_hud_window.hpp"
 #include "gamers_recorder/ui/tray_controller.hpp"
 
+#include <atomic>
 #include <cstdint>
 #include <functional>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -21,24 +24,34 @@ namespace gamers_recorder {
 
 enum class UiControlId : uint32_t {
     TabLibrary = 100,
-    TabClipEditor = 101,
-    TabSettings = 102,
+    TabCaptureContent = 101,
+    TabClipEditor = 102,
+    TabSettings = 103,
 
-    // Top Quick Action Bar
-    TopToggleManualRec = 110,
-    TopPauseResume = 111,
-    TopAddMarker = 112,
-    TopSave30s = 113,
-    TopTakeScreenshot = 114,
-    TopToggleHud = 115,
+    // Sidebar Bottom Quick Actions
+    QuickToggleManualRec = 110,
+    QuickPauseResume = 111,
+    QuickAddMarker = 112,
+    QuickSave30s = 113,
+    QuickTakeScreenshot = 114,
+
+    // Capture Content (Video Previews & Audio Mixer)
+    CapModeMonitor = 150,
+    CapModeMultiMonitor = 151,
+    CapModeActiveFollow = 152,
+    CapModeFullscreenGame = 153,
+    CapModeRegion = 154,
+    CapRefreshSources = 155,
+    CapSelectSourceBase = 160,
+    CapToggleSystemMute = 180,
+    CapToggleGameAudioOnly = 181,
+    CapToggleMicMute = 182,
 
     // Library Filter & Actions
     LibFilterAll = 200,
     LibFilterSessions = 201,
     LibFilterClips = 202,
     LibFilterScreenshots = 203,
-    LibCleanupCache = 204,
-    LibOpenFolder = 205,
     LibOpenSessionBase = 210,
     LibQuickClipSessionBase = 220,
     LibEditClipBase = 230,
@@ -58,11 +71,12 @@ enum class UiControlId : uint32_t {
     EdFastForward5s = 305,
     EdNextEvent = 306,
     EdSpeedDropdown = 307,
-    EdEmitDemoSdkEvent = 308,
-    EdBeginClipDraft = 310,
-    EdSetClipStart = 311,
-    EdSetClipEnd = 312,
-    EdSaveClipInstant = 313,
+    EdSaveClipInstant = 308,
+    EdMoreMenu = 309,
+    EdEmitDemoSdkEvent = 310,
+    EdBeginClipDraft = 311,
+    EdSetClipStart = 312,
+    EdSetClipEnd = 313,
     EdExportMp4 = 314,
     EdCopyVideoFile = 315,
     EdOpenShareModal = 316,
@@ -85,12 +99,13 @@ enum class UiControlId : uint32_t {
     SetOpenMediaDir = 412,
     SetBrowseScreenshotDir = 413,
     SetDropBufferDuration = 414,
-    SetDropBufferSize = 415,
     SetDropLowDiskThreshold = 416,
     SetDropScreenshotFormat = 417,
     SetToggleAutostart = 418,
     SetToggleMinimizeToTray = 419,
     SetTogglePauseOnLock = 420,
+    SetCheckUpdates = 421,
+    SetDownloadUpdate = 422,
 
     SetDropCaptureTarget = 430,
     SetDropResolution = 431,
@@ -112,21 +127,19 @@ enum class UiControlId : uint32_t {
     SetDropAudioSampleRate = 447,
     SetDropAudioBitrate = 448,
 
-    SetDropOverlayStyle = 450,
     SetDropBackdropDim = 451,
     SetDropHudOpacity = 452,
     SetToggleRecCornerBadge = 453,
     SetToggleHotkeyNotif = 454,
     SetToggleExcludeCapture = 455,
-    SetToggleHudClickThrough = 456,
 
-    SetRebindHotkeyBase = 460,  // item_id = HotkeyAction enum int
+    SetRebindHotkeyBase = 460,
     SetRestoreDefaultHotkeys = 469,
 
     SetAddExeProfilePicker = 470,
     SetAddSampleAppProfile = 471,
-    SetCycleAppProfileModeBase = 475,  // item_id = profile index
-    SetDeleteAppProfileBase = 485,     // item_id = profile index
+    SetCycleAppProfileModeBase = 475,
+    SetDeleteAppProfileBase = 485,
     SetResetDefaults = 499
 };
 
@@ -153,6 +166,20 @@ struct DropdownOption {
     int32_t y = 0;
     int32_t w = 0;
     int32_t h = 0;
+};
+
+struct CaptureSourceCard {
+    bool is_monitor = false;
+    bool is_multi_monitor = false;
+    int32_t monitor_index = 0;
+    uint64_t hwnd = 0;
+    std::wstring title;
+    std::string raw_title;
+    std::string exe_name;
+    ScreenRect bounds{};
+    void* preview_bmp = nullptr;  // HBITMAP on Win32
+    int32_t bmp_w = 0;
+    int32_t bmp_h = 0;
 };
 
 class MainWindow {
@@ -189,7 +216,7 @@ public:
     bool create(bool start_minimized_to_tray = false);
     void destroy();
 
-    // Section 2 & 11.3: Closing main window minimizes to system tray instead of exiting
+    // Closing main window minimizes to system tray instead of exiting
     bool handle_close_request();
     void show_and_Switch_tab(MainViewTab tab);
     void hide_to_tray();
@@ -197,6 +224,8 @@ public:
     bool is_visible() const { return visible_; }
     MainViewTab active_tab() const { return active_tab_; }
     SettingsSubTab active_settings_subtab() const { return settings_sub_tab_; }
+    float ui_scale() const { return ui_scale_; }
+    void set_ui_scale(float scale);
     uint64_t native_handle() const { return hwnd_; }
 
     void set_status_banner(const std::string& message);
@@ -207,18 +236,43 @@ public:
     void on_mouse_down(int32_t x, int32_t y, bool right_button);
     void on_mouse_move(int32_t x, int32_t y, bool left_button_held);
     void on_mouse_up();
+    bool on_mouse_wheel(int32_t x, int32_t y, int32_t delta, bool ctrl_held);
     bool on_key_down(uint32_t vk_code);
+    int32_t cursor_type_at(int32_t phys_x, int32_t phys_y) const;
     void on_timer();
     void on_hotkey(int hotkey_id);
     void on_tray_notification(uint32_t lparam_msg);
     void on_session_change(uint32_t state_code);
 
 private:
+    enum class TimelineDragMode {
+        None = 0,
+        ScrubPlayhead = 1,
+        MoveClipBar = 2,
+        ResizeClipStart = 3,
+        ResizeClipEnd = 4
+    };
+
     void execute_control(UiControlId id, int64_t item_id, const UiClickableButton* anchor = nullptr);
     void open_dropdown(UiControlId owner_id, int64_t item_id, const UiClickableButton& anchor, std::vector<DropdownOption> options);
     void apply_dropdown_selection(UiControlId owner_id, int64_t item_id, int32_t value);
     void close_dropdown();
-    void seek_timeline_from_x(int32_t x);
+
+    // Timeline math helpers (zoomable + clip bar drag)
+    void get_visible_timeline_bounds(int64_t& out_vis_min, int64_t& out_vis_max,
+                                     int64_t& out_total_min, int64_t& out_total_max) const;
+    int64_t time_from_x(int32_t logical_x) const;
+    int32_t x_from_time(int64_t t_ms) const;
+
+    // Capture Content live previews & OBS audio meter polling
+    void refresh_capture_sources();
+    void update_one_capture_thumbnail(size_t index);
+    void clear_capture_sources();
+    void poll_audio_levels();
+
+    // GitHub Release native updater
+    void trigger_update_check();
+    void trigger_update_download();
 
     ConfigManager& config_mgr_;
     MediaDatabase& db_;
@@ -239,13 +293,40 @@ private:
     SettingsSubTab settings_sub_tab_ = SettingsSubTab::GeneralStorage;
     int32_t library_filter_mode_ = 0;  // 0=All, 1=Sessions, 2=Clips, 3=Screenshots
     std::string status_banner_;
+    float ui_scale_ = 1.0f;
 
     std::vector<UiClickableButton> buttons_;
     ScreenRect timeline_scrub_rect_{250, 500, 960, 52};
-    bool scrubbing_timeline_ = false;
+    TimelineDragMode timeline_drag_mode_ = TimelineDragMode::None;
+    int64_t drag_anchor_time_ms_ = 0;
+    int64_t drag_orig_clip_start_ms_ = 0;
+    int64_t drag_orig_clip_end_ms_ = 0;
+    double timeline_zoom_ = 1.0;
+    double timeline_view_start_norm_ = 0.0;
+
     int32_t hover_x_ = -1;
     int32_t hover_y_ = -1;
     uint32_t pulse_tick_ = 0;
+
+    // Capture Content state
+    std::vector<CaptureSourceCard> capture_sources_;
+    size_t next_thumb_refresh_idx_ = 0;
+    ScreenRect sys_slider_rect_{0, 0, 0, 0};
+    ScreenRect mic_slider_rect_{0, 0, 0, 0};
+    int32_t dragging_audio_slider_ = 0;  // 0=none, 1=sys, 2=mic
+    float sys_audio_peak_ = 0.0f;
+    float sys_audio_peak_hold_ = 0.0f;
+    float mic_audio_peak_ = 0.0f;
+    float mic_audio_peak_hold_ = 0.0f;
+
+    // Updater state
+    std::shared_ptr<std::atomic<bool>> alive_flag_ = std::make_shared<std::atomic<bool>>(true);
+    mutable std::mutex update_mutex_;
+    bool update_checking_ = false;
+    bool update_downloading_ = false;
+    std::string update_status_text_ = "当前版本 v" + std::string(kAppVersion);
+    std::string latest_release_tag_;
+    std::string latest_download_url_;
 
     // Floating Popup Dropdown Menu state
     bool dropdown_open_ = false;

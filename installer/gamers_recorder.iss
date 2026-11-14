@@ -1,8 +1,8 @@
-; Inno Setup Script for gamers_recorder v0.1.2 (Windows x64 Native Instant Replay)
+; Inno Setup Script for gamers_recorder v0.1.3 (Windows x64 Native Instant Replay)
 ; Supports non-admin per-user installation, system tray startup, and clean uninstallation.
 
 #define MyAppName "gamers_recorder"
-#define MyAppVersion "0.1.2"
+#define MyAppVersion "0.1.3"
 #define MyAppPublisher "gamers_recorder Open Source Project"
 #define MyAppURL "https://github.com/vexpaer/gamers_recorder"
 #define MyAppExeName "gamers_recorder.exe"

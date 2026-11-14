@@ -239,7 +239,7 @@ std::vector<TrayMenuItem> TrayController::build_context_menu_items() const {
     bool is_rec = (state_ == RecordingState::BackgroundRecording || state_ == RecordingState::ManualRecording);
     bool is_paused = (state_ == RecordingState::Paused);
     return {
-        {TrayMenuCommand::OpenReplay, "打开回放与剪辑", true},
+        {TrayMenuCommand::OpenReplay, "打开回放", true},
         {TrayMenuCommand::ToggleFloatingHud, "悬浮控制面板\tCtrl+Shift+Space", true},
         {TrayMenuCommand::ToggleRecording, is_rec ? "停止手动录制\tCtrl+F11" : "开始手动录制\tCtrl+F11", true},
         {TrayMenuCommand::TogglePauseResume, is_paused ? "恢复录制\tCtrl+Shift+F10" : "暂停录制\tCtrl+Shift+F10", is_rec || is_paused},
@@ -247,7 +247,7 @@ std::vector<TrayMenuItem> TrayController::build_context_menu_items() const {
         {TrayMenuCommand::AddMarker, "添加时间轴标记\tCtrl+F12", true},
         {TrayMenuCommand::TakeScreenshot, "屏幕截图\tCtrl+Shift+S", true},
         {TrayMenuCommand::OpenRecordingsManager, "媒体库", true},
-        {TrayMenuCommand::OpenSettings, "偏好设置", true},
+        {TrayMenuCommand::OpenSettings, "设置", true},
         {TrayMenuCommand::ExitApp, "退出 Gamers Recorder", true}
     };
 }

@@ -8,7 +8,7 @@
 
 namespace gamers_recorder {
 
-inline constexpr const char* kAppVersion = "0.1.2";
+inline constexpr const char* kAppVersion = "0.1.3";
 inline constexpr const char* kAppName = "gamers_recorder";
 inline constexpr const char* kIpcPipeName = R"(\\.\pipe\gamers_recorder_events)";
 
@@ -118,8 +118,9 @@ enum class HotkeyAction {
 // Section 16: Main UI Views
 enum class MainViewTab {
     Library = 0,
-    ClipEditor = 1,
-    Settings = 2
+    CaptureContent = 1,
+    ClipEditor = 2,
+    Settings = 3
 };
 
 // Secondary Settings Sub-Menu Categories

@@ -18,12 +18,11 @@ Always-on background recording. Zero performance overhead. Pure native C++20.
 
 ## Highlights
 
-- **On-Demand & Ring Buffer** — Starts idle with zero background resource usage; toggle manual recording or opt into continuous 2-second keyframe-aligned ring buffering with dual time & disk quotas.
-- **Hardware-First Pipeline** — Direct3D 11 zero-copy capture (`Windows.Graphics.Capture` + `DXGI Desktop Duplication`) paired with `NVENC`, `AMD AMF`, and `Intel oneVPL` (`H.264` / `HEVC` / `AV1` / `HDR10`).
-- **Steam-Style Dimmed Overlay** — Summon a centered, translucent video & timeline overlay over a dimmed backdrop anywhere with `Ctrl + Shift + Space` (`WDA_EXCLUDEFROMCAPTURE`), plus a subtle corner `REC` indicator.
-- **Lossless Instant Clips** — Mark highlights, scrub frame-by-frame, trim non-destructively, and export MP4 via direct stream copy in milliseconds.
-- **QR & Ephemeral Sharing** — Built-in LAN HTTP server with instant QR pairing for mobile devices and revocable 48-hour share links.
-- **Zero Bloat** — Single native executable (`< 2 MB`). No Electron, no Chromium, no admin privileges required.
+- **Alt+Tab Visual Picker & OBS Audio Mixer** — Preview every monitor and live desktop window before capturing, paired with real-time WASAPI green/yellow/red peak VU meters and interactive gain sliders.
+- **Steam-Authentic Overlay & Timeline** — Press `Ctrl + Shift + Space` for the dimmed full-screen video overlay (`WDA_EXCLUDEFROMCAPTURE`), zoom timelines with `Ctrl + Wheel`, drag the yellow clip bar or trim handles, and press `Space` to play/pause.
+- **Hardware-First Pipeline** — Direct3D 11 zero-copy capture (`Windows.Graphics.Capture` + `DXGI Desktop Duplication`) with `NVENC`, `AMD AMF`, and `Intel oneVPL` (`H.264` / `HEVC` / `AV1` / `HDR10`).
+- **One-Click Clips & QR Sharing** — Trim non-destructively, export lossless MP4 stream copies, and share over LAN QR or revocable 48-hour links.
+- **Zero Bloat & Scalable UI** — Single native C++20 executable (`< 2 MB`) with `Ctrl + +/-` global UI scaling and built-in GitHub Releases updater.
 
 ---
 
@@ -38,6 +37,7 @@ Always-on background recording. Zero performance overhead. Pure native C++20.
 | **Toggle Overlay** | `Ctrl + Shift + Space` |
 | **Pause / Resume Recording** | `Ctrl + Shift + F10` |
 | **Capture Screenshot** | `Ctrl + Shift + S` |
+| **Scale UI / Zoom Timeline** | `Ctrl + +/-` · `Ctrl + Wheel` |
 
 ---
 
@@ -58,7 +58,7 @@ gamers_recorder_emit_event(&ev);
 
 ## Install
 
-Download [`gamers_recorder-setup-0.1.2-x64.exe`](https://github.com/vexpaer/gamers_recorder/releases/latest) or extract the portable archive [`gamers_recorder-0.1.2-win-x64.zip`](https://github.com/vexpaer/gamers_recorder/releases/latest).
+Download [`gamers_recorder-setup-0.1.3-x64.exe`](https://github.com/vexpaer/gamers_recorder/releases/latest) or extract the portable archive [`gamers_recorder-0.1.3-win-x64.zip`](https://github.com/vexpaer/gamers_recorder/releases/latest).
 
 ### Build from Source
 

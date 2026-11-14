@@ -74,7 +74,10 @@ LRESULT CALLBACK BackdropWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPar
             if (self && hdc) {
                 RECT rc{};
                 GetClientRect(hwnd, &rc);
-                self->on_paint_backdrop_hdc(hdc, std::max<int>(1, rc.right - rc.left), std::max<int>(1, rc.bottom - rc.top));
+                self->on_paint_backdrop_hdc(
+                    hdc,
+                    std::max<int32_t>(1, static_cast<int32_t>(rc.right - rc.left)),
+                    std::max<int32_t>(1, static_cast<int32_t>(rc.bottom - rc.top)));
             }
             EndPaint(hwnd, &ps);
             return 0;
@@ -87,8 +90,7 @@ LRESULT CALLBACK BackdropWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPar
             return 0;
         }
         case WM_KEYDOWN: {
-            if (wParam == VK_ESCAPE && self) {
-                self->hide();
+            if (self && self->on_key_down(static_cast<uint32_t>(wParam))) {
                 return 0;
             }
             return DefWindowProcA(hwnd, msg, wParam, lParam);
@@ -163,6 +165,25 @@ LRESULT CALLBACK FloatingHudWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
             EndPaint(hwnd, &ps);
             return 0;
         }
+        case WM_SETCURSOR: {
+            if (self && LOWORD(lParam) == HTCLIENT) {
+                POINT pt{};
+                GetCursorPos(&pt);
+                ScreenToClient(hwnd, &pt);
+                int32_t kind = self->cursor_type_at(pt.x, pt.y);
+                if (kind == 1) {
+                    SetCursor(LoadCursorA(nullptr, IDC_SIZEWE));
+                    return TRUE;
+                }
+                if (kind == 2) {
+                    SetCursor(LoadCursorA(nullptr, IDC_SIZEALL));
+                    return TRUE;
+                }
+                SetCursor(LoadCursorA(nullptr, IDC_ARROW));
+                return TRUE;
+            }
+            return DefWindowProcA(hwnd, msg, wParam, lParam);
+        }
         case WM_LBUTTONDOWN: {
             int x = GET_X_LPARAM(lParam);
             int y = GET_Y_LPARAM(lParam);
@@ -170,10 +191,6 @@ LRESULT CALLBACK FloatingHudWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                 SetCapture(hwnd);
                 InvalidateRect(hwnd, nullptr, FALSE);
                 return 0;
-            }
-            if (self && !self->is_full_screen_overlay()) {
-                ReleaseCapture();
-                SendMessageA(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
             }
             return 0;
         }
@@ -192,46 +209,42 @@ LRESULT CALLBACK FloatingHudWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
             }
             return 0;
         }
-        case WM_KEYDOWN: {
-            if (wParam == VK_ESCAPE && self) {
-                self->hide();
-                return 0;
+        case WM_MOUSEWHEEL: {
+            if (self) {
+                POINT pt{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+                ScreenToClient(hwnd, &pt);
+                int32_t delta = GET_WHEEL_DELTA_WPARAM(wParam);
+                bool ctrl = (GET_KEYSTATE_WPARAM(wParam) & MK_CONTROL) != 0;
+                if (self->on_mouse_wheel(pt.x, pt.y, delta, ctrl)) {
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                    return 0;
+                }
             }
             return DefWindowProcA(hwnd, msg, wParam, lParam);
         }
-        case WM_EXITSIZEMOVE: {
-            if (self && !self->is_full_screen_overlay()) {
-                RECT rc{};
-                if (GetWindowRect(hwnd, &rc)) {
-                    self->on_window_moved(rc.left, rc.top);
-                }
+        case WM_KEYDOWN: {
+            if (self && self->on_key_down(static_cast<uint32_t>(wParam))) {
+                InvalidateRect(hwnd, nullptr, FALSE);
+                return 0;
             }
-            return 0;
+            return DefWindowProcA(hwnd, msg, wParam, lParam);
         }
         default:
             return DefWindowProcA(hwnd, msg, wParam, lParam);
     }
 }
 
-void compute_overlay_window_geometry(bool steam_overlay, bool expanded, int32_t cfg_x, int32_t cfg_y,
-                                     int32_t& out_x, int32_t& out_y, int32_t& out_w, int32_t& out_h) {
-    if (steam_overlay) {
-        int scr_w = 1920;
-        int scr_h = 1080;
+void compute_overlay_window_geometry(int32_t& out_x, int32_t& out_y, int32_t& out_w, int32_t& out_h) {
+    int scr_w = 1920;
+    int scr_h = 1080;
 #ifdef _WIN32
-        scr_w = std::max(800, GetSystemMetrics(SM_CXSCREEN));
-        scr_h = std::max(600, GetSystemMetrics(SM_CYSCREEN));
+    scr_w = std::max<int32_t>(800, GetSystemMetrics(SM_CXSCREEN));
+    scr_h = std::max<int32_t>(600, GetSystemMetrics(SM_CYSCREEN));
 #endif
-        out_w = std::min<int32_t>(1040, scr_w - 80);
-        out_h = std::min<int32_t>(660, scr_h - 80);
-        out_x = (scr_w - out_w) / 2;
-        out_y = (scr_h - out_h) / 2;
-    } else {
-        out_w = 748;
-        out_h = expanded ? 148 : 54;
-        out_x = cfg_x;
-        out_y = cfg_y;
-    }
+    out_w = std::min<int32_t>(1080, scr_w - 80);
+    out_h = std::min<int32_t>(680, scr_h - 80);
+    out_x = (scr_w - out_w) / 2;
+    out_y = (scr_h - out_h) / 2;
 }
 
 }  // namespace
@@ -244,100 +257,63 @@ FloatingHudWindow::~FloatingHudWindow() {
     destroy();
 }
 
-void FloatingHudWindow::rebuild_button_layout(int32_t width, int32_t height, bool steam_overlay, bool expanded) {
+void FloatingHudWindow::rebuild_button_layout(int32_t width, int32_t height) {
     buttons_.clear();
-    if (steam_overlay) {
-        // Header row buttons (top-right)
-        int32_t hx = width - 296;
-        buttons_.push_back({hx, 14, 92, 30, HudButtonAction::ToggleCompactExpanded, L"紧凑胶囊", false, false});
-        hx += 98;
-        buttons_.push_back({hx, 14, 92, 30, HudButtonAction::OpenClipEditorWindow, L"打开主界面", false, false});
-        hx += 98;
-        buttons_.push_back({hx, 14, 82, 30, HudButtonAction::HideHud, L"关闭 Esc", false, false});
 
-        // Video stage + Timeline layout
-        int32_t stage_top = 60;
-        int32_t bottom_controls_h = 128;
-        int32_t stage_h = std::max<int32_t>(180, height - stage_top - bottom_controls_h - 14);
-        int32_t max_stage_w = width - 48;
-        int32_t ideal_w = (stage_h * 16) / 9;
-        int32_t stage_w = std::min(max_stage_w, ideal_w);
-        int32_t stage_x = (width - stage_w) / 2;
-        video_stage_rect_ = ScreenRect{stage_x, stage_top, stage_w, stage_h};
+    // Clean Top-Right Close Button (✕ only)
+    buttons_.push_back({width - 54, 14, 34, 30, HudButtonAction::HideHud, L"✕", false, false});
 
-        int32_t tl_y = stage_top + stage_h + 14;
-        timeline_bar_rect_ = ScreenRect{24, tl_y, width - 48, 44};
+    // Video Stage + Interactive Timeline Layout
+    int32_t stage_top = 58;
+    int32_t bottom_controls_h = 128;
+    int32_t stage_h = std::max<int32_t>(180, height - stage_top - bottom_controls_h - 14);
+    int32_t max_stage_w = width - 48;
+    int32_t ideal_w = (stage_h * 16) / 9;
+    int32_t stage_w = std::min<int32_t>(max_stage_w, ideal_w);
+    int32_t stage_x = (width - stage_w) / 2;
+    video_stage_rect_ = ScreenRect{stage_x, stage_top, stage_w, stage_h};
 
-        // Bottom unified Steam-style transport & clip toolbar
-        int32_t row_y = tl_y + 58;
-        int32_t lx = 24;
-        buttons_.push_back({lx, row_y, 72, 34, HudButtonAction::PrevEvent, L"⏮ 事件", false, false}); lx += 78;
-        buttons_.push_back({lx, row_y, 62, 34, HudButtonAction::Rewind5s, L"⏪ 5s", false, false}); lx += 68;
-        buttons_.push_back({lx, row_y, 82, 34, HudButtonAction::PlayPauseTimeline, timeline_.is_playing() ? L"⏸ 暂停" : L"▶ 播放", true, false}); lx += 88;
-        buttons_.push_back({lx, row_y, 62, 34, HudButtonAction::FastForward5s, L"5s ⏩", false, false}); lx += 68;
-        buttons_.push_back({lx, row_y, 72, 34, HudButtonAction::NextEvent, L"事件 ⏭", false, false});
+    int32_t tl_y = stage_top + stage_h + 14;
+    timeline_bar_rect_ = ScreenRect{24, tl_y, width - 48, 46};
 
-        // Right-aligned recording & instant clip actions
-        int32_t rx = width - 24;
-        auto push_right = [&](int w, HudButtonAction act, const std::wstring& lbl, bool primary = false, bool danger = false) {
-            rx -= w;
-            buttons_.push_back({rx, row_y, w, 34, act, lbl, primary, danger});
-            rx -= 8;
-        };
-        push_right(86, HudButtonAction::SaveClipDraft, L"保存片段", true, false);
-        push_right(70, HudButtonAction::SetClipEnd, L"终点 ]");
-        push_right(70, HudButtonAction::SetClipStart, L"[ 起点");
-        push_right(76, HudButtonAction::BeginClipDraft, L"新建选区");
-        push_right(80, HudButtonAction::SaveRecentClip, L"闪存 30s", true, false);
-        push_right(60, HudButtonAction::AddMarker, L"打点");
-        push_right(62, HudButtonAction::TakeScreenshot, L"截图");
-        push_right(76, HudButtonAction::ToggleManualRecording,
-                   state_ == RecordingState::ManualRecording ? L"⏹ 停止" : L"● 录制",
-                   false,
-                   state_ == RecordingState::ManualRecording);
-        return;
-    }
+    // Icon-first Steam Overlay Transport & Quick Actions
+    int32_t row_y = tl_y + 60;
+    int32_t lx = 24;
+    buttons_.push_back({lx, row_y, 38, 34, HudButtonAction::PrevEvent, L"⏮", false, false}); lx += 44;
+    buttons_.push_back({lx, row_y, 38, 34, HudButtonAction::Rewind5s, L"⏪", false, false}); lx += 44;
+    buttons_.push_back({lx, row_y, 46, 34, HudButtonAction::PlayPauseTimeline, timeline_.is_playing() ? L"⏸" : L"▶", true, false}); lx += 52;
+    buttons_.push_back({lx, row_y, 38, 34, HudButtonAction::FastForward5s, L"⏩", false, false}); lx += 44;
+    buttons_.push_back({lx, row_y, 38, 34, HudButtonAction::NextEvent, L"⏭", false, false});
 
-    // Compact / Expanded Capsule mode
-    int32_t bx = 264;
-    int32_t by = 11;
-    int32_t bh = 32;
-    buttons_.push_back({bx, by, 64, bh, HudButtonAction::AddMarker, L"打点"}); bx += 70;
-    buttons_.push_back({bx, by, 82, bh, HudButtonAction::SaveRecentClip, L"闪存 30s", true, false}); bx += 88;
-    buttons_.push_back({bx, by, 68, bh, HudButtonAction::TogglePauseResume, state_ == RecordingState::Paused ? L"继续" : L"暂停"}); bx += 74;
-    buttons_.push_back({bx, by, 80, bh, HudButtonAction::ToggleCompactExpanded, expanded ? L"大屏模式" : L"展开"}); bx += 86;
-    buttons_.push_back({bx, by, 70, bh, HudButtonAction::OpenClipEditorWindow, L"主界面"}); bx += 76;
-    buttons_.push_back({bx, by, 32, bh, HudButtonAction::HideHud, L"✕"});
-
-    if (expanded) {
-        timeline_bar_rect_ = ScreenRect{18, 56, width - 36, 32};
-        int32_t ex = 18;
-        int32_t ey = 102;
-        int32_t eh = 32;
-        buttons_.push_back({ex, ey, 72, eh, HudButtonAction::PrevEvent, L"⏮ 事件"}); ex += 78;
-        buttons_.push_back({ex, ey, 76, eh, HudButtonAction::PlayPauseTimeline, L"⏯ 播放", true, false}); ex += 82;
-        buttons_.push_back({ex, ey, 72, eh, HudButtonAction::NextEvent, L"事件 ⏭"}); ex += 84;
-        buttons_.push_back({ex, ey, 80, eh, HudButtonAction::BeginClipDraft, L"新建选区"}); ex += 86;
-        buttons_.push_back({ex, ey, 74, eh, HudButtonAction::SetClipStart, L"[ 起点"}); ex += 80;
-        buttons_.push_back({ex, ey, 74, eh, HudButtonAction::SetClipEnd, L"终点 ]"}); ex += 80;
-        buttons_.push_back({ex, ey, 88, eh, HudButtonAction::SaveClipDraft, L"保存片段", true, false});
-    }
+    // Right-aligned concise icon actions
+    int32_t rx = width - 24;
+    auto push_right = [&](int32_t w, HudButtonAction act, const std::wstring& lbl, bool primary = false, bool danger = false) {
+        rx -= w;
+        buttons_.push_back({rx, row_y, w, 34, act, lbl, primary, danger});
+        rx -= 8;
+    };
+    push_right(68, HudButtonAction::SaveClipDraft, L"✓ 保存", true, false);
+    push_right(36, HudButtonAction::SetClipEnd, L"]");
+    push_right(36, HudButtonAction::SetClipStart, L"[");
+    push_right(38, HudButtonAction::BeginClipDraft, L"✂");
+    push_right(62, HudButtonAction::SaveRecentClip, L"⚡30s", true, false);
+    push_right(38, HudButtonAction::AddMarker, L"🔖");
+    push_right(38, HudButtonAction::TakeScreenshot, L"📷");
+    push_right(42, HudButtonAction::ToggleManualRecording,
+               state_ == RecordingState::ManualRecording ? L"⏹" : L"●",
+               false,
+               state_ == RecordingState::ManualRecording);
 }
 
 bool FloatingHudWindow::create() {
     auto cfg = config_mgr_.get_config();
     excluded_from_capture_ = cfg.hud.exclude_from_capture;
 
-    int32_t x = cfg.hud.pos_x, y = cfg.hud.pos_y, width = 1040, height = 660;
+    int32_t x = 0, y = 0, width = 1080, height = 680;
 #ifdef _WIN32
-    compute_overlay_window_geometry(cfg.hud.full_screen_dim_overlay, cfg.hud.expanded_mode, cfg.hud.pos_x, cfg.hud.pos_y, x, y, width, height);
-#else
-    if (!cfg.hud.full_screen_dim_overlay) {
-        width = 748;
-        height = cfg.hud.expanded_mode ? 148 : 54;
-    }
+    compute_overlay_window_geometry(x, y, width, height);
 #endif
-    rebuild_button_layout(width, height, cfg.hud.full_screen_dim_overlay, cfg.hud.expanded_mode);
+    rebuild_button_layout(width, height);
 
 #ifdef _WIN32
     HINSTANCE hInst = GetModuleHandleA(nullptr);
@@ -348,11 +324,11 @@ bool FloatingHudWindow::create() {
     wc_bg.lpfnWndProc = BackdropWndProc;
     wc_bg.hInstance = hInst;
     wc_bg.lpszClassName = "GamersRecorderDimBackdropClass";
-    wc_bg.hCursor = LoadCursor(nullptr, IDC_ARROW);
+    wc_bg.hCursor = LoadCursorA(nullptr, IDC_ARROW);
     RegisterClassExA(&wc_bg);
 
-    int scr_w = std::max(800, GetSystemMetrics(SM_CXSCREEN));
-    int scr_h = std::max(600, GetSystemMetrics(SM_CYSCREEN));
+    int scr_w = std::max<int>(800, GetSystemMetrics(SM_CXSCREEN));
+    int scr_h = std::max<int>(600, GetSystemMetrics(SM_CYSCREEN));
     HWND bg_hwnd = CreateWindowExA(
         WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
         wc_bg.lpszClassName,
@@ -375,16 +351,11 @@ bool FloatingHudWindow::create() {
     wc.lpfnWndProc = FloatingHudWndProc;
     wc.hInstance = hInst;
     wc.lpszClassName = "GamersRecorderFloatingHudClass";
-    wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+    wc.hCursor = LoadCursorA(nullptr, IDC_ARROW);
     RegisterClassExA(&wc);
 
-    DWORD ex_style = WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-    if (cfg.hud.mouse_click_through && !cfg.hud.full_screen_dim_overlay) {
-        ex_style |= WS_EX_TRANSPARENT;
-    }
-
     HWND hwnd = CreateWindowExA(
-        ex_style,
+        WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
         wc.lpszClassName,
         "Gamers Recorder Overlay",
         WS_POPUP,
@@ -453,10 +424,9 @@ void FloatingHudWindow::show() {
     visible_ = true;
     apply_window_styles();
 #ifdef _WIN32
-    auto cfg = config_mgr_.get_config();
-    if (cfg.hud.full_screen_dim_overlay && backdrop_hwnd_ != 0) {
-        int scr_w = std::max(800, GetSystemMetrics(SM_CXSCREEN));
-        int scr_h = std::max(600, GetSystemMetrics(SM_CYSCREEN));
+    if (backdrop_hwnd_ != 0) {
+        int scr_w = std::max<int>(800, GetSystemMetrics(SM_CXSCREEN));
+        int scr_h = std::max<int>(600, GetSystemMetrics(SM_CYSCREEN));
         SetWindowPos(reinterpret_cast<HWND>(backdrop_hwnd_), HWND_TOPMOST, 0, 0, scr_w, scr_h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
         InvalidateRect(reinterpret_cast<HWND>(backdrop_hwnd_), nullptr, FALSE);
     }
@@ -470,6 +440,7 @@ void FloatingHudWindow::show() {
 
 void FloatingHudWindow::hide() {
     visible_ = false;
+    drag_mode_ = TimelineDragMode::None;
 #ifdef _WIN32
     if (hwnd_ != 0) {
         ShowWindow(reinterpret_cast<HWND>(hwnd_), SW_HIDE);
@@ -488,29 +459,6 @@ void FloatingHudWindow::toggle_visibility() {
     }
 }
 
-void FloatingHudWindow::set_expanded_mode(bool expanded) {
-    auto cfg = config_mgr_.get_config();
-    cfg.hud.expanded_mode = expanded;
-    config_mgr_.update_config(cfg);
-    apply_window_styles();
-}
-
-bool FloatingHudWindow::is_expanded_mode() const {
-    return config_mgr_.get_config().hud.expanded_mode;
-}
-
-void FloatingHudWindow::set_full_screen_overlay(bool enabled) {
-    auto cfg = config_mgr_.get_config();
-    cfg.hud.full_screen_dim_overlay = enabled;
-    config_mgr_.update_config(cfg);
-    config_mgr_.save();
-    apply_window_styles();
-}
-
-bool FloatingHudWindow::is_full_screen_overlay() const {
-    return config_mgr_.get_config().hud.full_screen_dim_overlay;
-}
-
 void FloatingHudWindow::set_opacity(float opacity) {
     auto cfg = config_mgr_.get_config();
     cfg.hud.opacity = std::clamp(opacity, 0.2f, 1.0f);
@@ -520,34 +468,6 @@ void FloatingHudWindow::set_opacity(float opacity) {
 
 float FloatingHudWindow::opacity() const {
     return config_mgr_.get_config().hud.opacity;
-}
-
-void FloatingHudWindow::set_position(int32_t x, int32_t y) {
-    auto cfg = config_mgr_.get_config();
-    cfg.hud.pos_x = x;
-    cfg.hud.pos_y = y;
-    config_mgr_.update_config(cfg);
-    config_mgr_.save();
-    apply_window_styles();
-}
-
-void FloatingHudWindow::on_window_moved(int32_t new_x, int32_t new_y) {
-    auto cfg = config_mgr_.get_config();
-    cfg.hud.pos_x = new_x;
-    cfg.hud.pos_y = new_y;
-    config_mgr_.update_config(cfg);
-    config_mgr_.save();
-}
-
-void FloatingHudWindow::set_mouse_click_through(bool enabled) {
-    auto cfg = config_mgr_.get_config();
-    cfg.hud.mouse_click_through = enabled;
-    config_mgr_.update_config(cfg);
-    apply_window_styles();
-}
-
-bool FloatingHudWindow::is_mouse_click_through() const {
-    return config_mgr_.get_config().hud.mouse_click_through;
 }
 
 void FloatingHudWindow::set_exclude_from_capture(bool exclude) {
@@ -568,16 +488,11 @@ void FloatingHudWindow::set_exclude_from_capture(bool exclude) {
 
 void FloatingHudWindow::apply_window_styles() {
     auto cfg = config_mgr_.get_config();
-    int32_t x = cfg.hud.pos_x, y = cfg.hud.pos_y, width = 1040, height = 660;
+    int32_t x = 0, y = 0, width = 1080, height = 680;
 #ifdef _WIN32
-    compute_overlay_window_geometry(cfg.hud.full_screen_dim_overlay, cfg.hud.expanded_mode, cfg.hud.pos_x, cfg.hud.pos_y, x, y, width, height);
-#else
-    if (!cfg.hud.full_screen_dim_overlay) {
-        width = 748;
-        height = cfg.hud.expanded_mode ? 148 : 54;
-    }
+    compute_overlay_window_geometry(x, y, width, height);
 #endif
-    rebuild_button_layout(width, height, cfg.hud.full_screen_dim_overlay, cfg.hud.expanded_mode);
+    rebuild_button_layout(width, height);
 
 #ifdef _WIN32
     if (backdrop_hwnd_ != 0) {
@@ -585,18 +500,14 @@ void FloatingHudWindow::apply_window_styles() {
         BYTE bg_alpha = static_cast<BYTE>(std::clamp(cfg.hud.backdrop_dim_opacity, 0.15f, 0.92f) * 255.0f);
         SetLayeredWindowAttributes(bhwnd, 0, bg_alpha, LWA_ALPHA);
         if (visible_) {
-            ShowWindow(bhwnd, cfg.hud.full_screen_dim_overlay ? SW_SHOWNOACTIVATE : SW_HIDE);
+            ShowWindow(bhwnd, SW_SHOWNOACTIVATE);
         }
     }
 
     if (hwnd_ != 0) {
         HWND hwnd = reinterpret_cast<HWND>(hwnd_);
         LONG_PTR ex = GetWindowLongPtrA(hwnd, GWL_EXSTYLE);
-        if (cfg.hud.mouse_click_through && !cfg.hud.full_screen_dim_overlay) {
-            ex |= WS_EX_TRANSPARENT;
-        } else {
-            ex &= ~WS_EX_TRANSPARENT;
-        }
+        ex &= ~WS_EX_TRANSPARENT;
         SetWindowLongPtrA(hwnd, GWL_EXSTYLE, ex);
 
         BYTE alpha = static_cast<BYTE>(std::clamp(cfg.hud.opacity, 0.2f, 1.0f) * 255.0f);
@@ -624,7 +535,7 @@ void FloatingHudWindow::refresh_rec_badge_visibility() {
     }
     bool active = (st == RecordingState::ManualRecording || st == RecordingState::BackgroundRecording || st == RecordingState::Paused);
     if (cfg.hud.show_rec_corner_badge && active) {
-        int scr_w = std::max(800, GetSystemMetrics(SM_CXSCREEN));
+        int scr_w = std::max<int>(800, GetSystemMetrics(SM_CXSCREEN));
         SetWindowPos(badge, HWND_TOPMOST, scr_w - 170, 20, 148, 34, SWP_NOACTIVATE | SWP_SHOWWINDOW);
         InvalidateRect(badge, nullptr, FALSE);
     } else {
@@ -649,9 +560,6 @@ void FloatingHudWindow::update_recording_metrics(RecordingState state, int64_t s
 
 void FloatingHudWindow::trigger_button(HudButtonAction action) {
     switch (action) {
-        case HudButtonAction::ToggleCompactExpanded:
-            set_full_screen_overlay(!is_full_screen_overlay());
-            break;
         case HudButtonAction::PlayPauseTimeline:
             timeline_.toggle_play_pause();
             break;
@@ -677,6 +585,9 @@ void FloatingHudWindow::trigger_button(HudButtonAction action) {
             clip_editor_.set_clip_end(timeline_.playhead_ms());
             break;
         case HudButtonAction::SaveClipDraft:
+            if (clip_editor_.draft_end_ms() <= clip_editor_.draft_start_ms()) {
+                clip_editor_.begin_clip_at_playhead();
+            }
             clip_editor_.save_draft_clip("高光剪辑", "");
             break;
         case HudButtonAction::HideHud:
@@ -701,16 +612,55 @@ void FloatingHudWindow::set_action_handler(ActionHandler handler) {
     action_handler_ = std::move(handler);
 }
 
-void FloatingHudWindow::seek_from_x(int32_t x) {
+void FloatingHudWindow::get_visible_timeline_bounds(
+    int64_t& out_vis_min, int64_t& out_vis_max, int64_t& out_total_min, int64_t& out_total_max) const {
     auto snap = timeline_.get_snapshot();
-    int64_t min_t = snap.earliest_playable_ms;
-    int64_t max_t = std::max(min_t + 2000, snap.latest_live_ms);
-    int64_t span = std::max<int64_t>(1, max_t - min_t);
+    out_total_min = snap.earliest_playable_ms;
+    out_total_max = std::max<int64_t>(out_total_min + 2000, snap.latest_live_ms);
+    int64_t total_span = std::max<int64_t>(2000, out_total_max - out_total_min);
+    double zoom = std::clamp(timeline_zoom_, 1.0, 20.0);
+    double max_start_norm = std::max(0.0, 1.0 - (1.0 / zoom));
+    double start_norm = std::clamp(timeline_view_start_norm_, 0.0, max_start_norm);
+    int64_t vis_span = std::max<int64_t>(1000, static_cast<int64_t>(static_cast<double>(total_span) / zoom));
+    out_vis_min = out_total_min + static_cast<int64_t>(start_norm * static_cast<double>(total_span));
+    out_vis_max = std::min(out_total_max, out_vis_min + vis_span);
+    if (out_vis_max <= out_vis_min) {
+        out_vis_max = out_vis_min + 1000;
+    }
+}
+
+int64_t FloatingHudWindow::time_from_x(int32_t x) const {
+    int64_t vis_min = 0, vis_max = 0, tot_min = 0, tot_max = 0;
+    get_visible_timeline_bounds(vis_min, vis_max, tot_min, tot_max);
+    int64_t span = std::max<int64_t>(1, vis_max - vis_min);
     double ratio = std::clamp(
-        static_cast<double>(x - timeline_bar_rect_.x) / static_cast<double>(std::max(1, timeline_bar_rect_.width)),
-        0.0,
-        1.0);
-    timeline_.seek(min_t + static_cast<int64_t>(ratio * span));
+        static_cast<double>(x - timeline_bar_rect_.x) / static_cast<double>(std::max<int32_t>(1, timeline_bar_rect_.width)),
+        0.0, 1.0);
+    return vis_min + static_cast<int64_t>(ratio * static_cast<double>(span));
+}
+
+int32_t FloatingHudWindow::x_from_time(int64_t t_ms) const {
+    int64_t vis_min = 0, vis_max = 0, tot_min = 0, tot_max = 0;
+    get_visible_timeline_bounds(vis_min, vis_max, tot_min, tot_max);
+    int64_t span = std::max<int64_t>(1, vis_max - vis_min);
+    double ratio = static_cast<double>(t_ms - vis_min) / static_cast<double>(span);
+    return timeline_bar_rect_.x + static_cast<int32_t>(ratio * static_cast<double>(timeline_bar_rect_.width));
+}
+
+int32_t FloatingHudWindow::cursor_type_at(int32_t x, int32_t y) const {
+    if (x < timeline_bar_rect_.x || x > timeline_bar_rect_.x + timeline_bar_rect_.width ||
+        y < timeline_bar_rect_.y || y > timeline_bar_rect_.y + timeline_bar_rect_.height) {
+        return 0;
+    }
+    int64_t cs = clip_editor_.draft_start_ms();
+    int64_t ce = clip_editor_.draft_end_ms();
+    if (ce > cs) {
+        int32_t x1 = x_from_time(cs);
+        int32_t x2 = x_from_time(ce);
+        if (std::abs(x - x1) <= 7 || std::abs(x - x2) <= 7) return 1;
+        if (x > x1 + 7 && x < x2 - 7) return 2;
+    }
+    return 0;
 }
 
 bool FloatingHudWindow::on_mouse_down(int32_t x, int32_t y) {
@@ -720,17 +670,40 @@ bool FloatingHudWindow::on_mouse_down(int32_t x, int32_t y) {
             return true;
         }
     }
-    auto cfg = config_mgr_.get_config();
-    if (cfg.hud.full_screen_dim_overlay || cfg.hud.expanded_mode) {
-        if (x >= timeline_bar_rect_.x && x <= timeline_bar_rect_.x + timeline_bar_rect_.width &&
-            y >= timeline_bar_rect_.y && y <= timeline_bar_rect_.y + timeline_bar_rect_.height) {
-            seek_from_x(x);
-            scrubbing_ = true;
-            return true;
+
+    if (x >= timeline_bar_rect_.x && x <= timeline_bar_rect_.x + timeline_bar_rect_.width &&
+        y >= timeline_bar_rect_.y && y <= timeline_bar_rect_.y + timeline_bar_rect_.height) {
+        int64_t cs = clip_editor_.draft_start_ms();
+        int64_t ce = clip_editor_.draft_end_ms();
+        if (ce > cs) {
+            int32_t x1 = x_from_time(cs);
+            int32_t x2 = x_from_time(ce);
+            if (std::abs(x - x1) <= 7) {
+                drag_mode_ = TimelineDragMode::ResizeClipStart;
+                drag_orig_clip_start_ms_ = cs;
+                drag_orig_clip_end_ms_ = ce;
+                return true;
+            }
+            if (std::abs(x - x2) <= 7) {
+                drag_mode_ = TimelineDragMode::ResizeClipEnd;
+                drag_orig_clip_start_ms_ = cs;
+                drag_orig_clip_end_ms_ = ce;
+                return true;
+            }
+            if (x > x1 + 7 && x < x2 - 7) {
+                drag_mode_ = TimelineDragMode::MoveClipBar;
+                drag_anchor_time_ms_ = time_from_x(x);
+                drag_orig_clip_start_ms_ = cs;
+                drag_orig_clip_end_ms_ = ce;
+                return true;
+            }
         }
+        drag_mode_ = TimelineDragMode::ScrubPlayhead;
+        timeline_.seek(time_from_x(x));
+        return true;
     }
-    if (cfg.hud.full_screen_dim_overlay &&
-        x >= video_stage_rect_.x && x <= video_stage_rect_.x + video_stage_rect_.width &&
+
+    if (x >= video_stage_rect_.x && x <= video_stage_rect_.x + video_stage_rect_.width &&
         y >= video_stage_rect_.y && y <= video_stage_rect_.y + video_stage_rect_.height) {
         timeline_.toggle_play_pause();
         return true;
@@ -741,13 +714,90 @@ bool FloatingHudWindow::on_mouse_down(int32_t x, int32_t y) {
 void FloatingHudWindow::on_mouse_move(int32_t x, int32_t y, bool left_button_held) {
     hover_x_ = x;
     hover_y_ = y;
-    if (scrubbing_ && left_button_held) {
-        seek_from_x(x);
+    if (!left_button_held || drag_mode_ == TimelineDragMode::None) {
+        return;
+    }
+
+    int64_t vis_min = 0, vis_max = 0, tot_min = 0, tot_max = 0;
+    get_visible_timeline_bounds(vis_min, vis_max, tot_min, tot_max);
+    int64_t t = time_from_x(x);
+
+    switch (drag_mode_) {
+        case TimelineDragMode::ScrubPlayhead:
+            timeline_.seek(t);
+            break;
+        case TimelineDragMode::ResizeClipStart: {
+            int64_t clamped_s = std::clamp<int64_t>(t, tot_min, drag_orig_clip_end_ms_ - 500);
+            clip_editor_.set_clip_start(clamped_s);
+            timeline_.seek(clamped_s);
+            break;
+        }
+        case TimelineDragMode::ResizeClipEnd: {
+            int64_t clamped_e = std::clamp<int64_t>(t, drag_orig_clip_start_ms_ + 500, tot_max);
+            clip_editor_.set_clip_end(clamped_e);
+            timeline_.seek(clamped_e);
+            break;
+        }
+        case TimelineDragMode::MoveClipBar: {
+            int64_t dur = std::max<int64_t>(500, drag_orig_clip_end_ms_ - drag_orig_clip_start_ms_);
+            int64_t delta = t - drag_anchor_time_ms_;
+            int64_t ns = std::clamp<int64_t>(drag_orig_clip_start_ms_ + delta, tot_min, std::max(tot_min, tot_max - dur));
+            clip_editor_.set_clip_start(ns);
+            clip_editor_.set_clip_end(ns + dur);
+            timeline_.seek(ns);
+            break;
+        }
+        default:
+            break;
     }
 }
 
 void FloatingHudWindow::on_mouse_up() {
-    scrubbing_ = false;
+    drag_mode_ = TimelineDragMode::None;
+}
+
+bool FloatingHudWindow::on_mouse_wheel(int32_t x, int32_t y, int32_t delta, bool ctrl_held) {
+    (void)y;
+    if (ctrl_held) {
+        double old_zoom = timeline_zoom_;
+        double factor = (delta > 0) ? 1.25 : 0.8;
+        timeline_zoom_ = std::clamp(timeline_zoom_ * factor, 1.0, 20.0);
+        if (timeline_zoom_ <= 1.01) {
+            timeline_zoom_ = 1.0;
+            timeline_view_start_norm_ = 0.0;
+        } else {
+            double cursor_ratio = std::clamp(
+                static_cast<double>(x - timeline_bar_rect_.x) / static_cast<double>(std::max<int32_t>(1, timeline_bar_rect_.width)),
+                0.0, 1.0);
+            double anchor_norm = timeline_view_start_norm_ + cursor_ratio / old_zoom;
+            double max_start = std::max(0.0, 1.0 - 1.0 / timeline_zoom_);
+            timeline_view_start_norm_ = std::clamp(anchor_norm - cursor_ratio / timeline_zoom_, 0.0, max_start);
+        }
+        return true;
+    }
+    if (timeline_zoom_ > 1.01) {
+        double max_start = std::max(0.0, 1.0 - 1.0 / timeline_zoom_);
+        double step = (delta > 0 ? -0.08 : 0.08) / timeline_zoom_;
+        timeline_view_start_norm_ = std::clamp(timeline_view_start_norm_ + step, 0.0, max_start);
+        return true;
+    }
+    return false;
+}
+
+bool FloatingHudWindow::on_key_down(uint32_t vk_code) {
+#ifdef _WIN32
+    if (vk_code == VK_ESCAPE) {
+        hide();
+        return true;
+    }
+    if (vk_code == VK_SPACE) {
+        timeline_.toggle_play_pause();
+        return true;
+    }
+#else
+    (void)vk_code;
+#endif
+    return false;
 }
 
 void FloatingHudWindow::on_paint_backdrop_hdc(void* hdc_ptr, int32_t width, int32_t height) {
@@ -826,9 +876,7 @@ void FloatingHudWindow::on_paint_rec_badge_hdc(void* hdc_ptr, int32_t width, int
 void FloatingHudWindow::on_paint_hdc(void* hdc_ptr, int32_t width, int32_t height) {
 #ifdef _WIN32
     HDC hdc = static_cast<HDC>(hdc_ptr);
-    auto cfg = config_mgr_.get_config();
-    bool steam_overlay = cfg.hud.full_screen_dim_overlay;
-    rebuild_button_layout(width, height, steam_overlay, cfg.hud.expanded_mode);
+    rebuild_button_layout(width, height);
 
     draw_rounded_box(hdc, 0, 0, width - 1, height - 1, 20, RGB(14, 14, 19), RGB(44, 44, 56));
 
@@ -858,12 +906,12 @@ void FloatingHudWindow::on_paint_hdc(void* hdc_ptr, int32_t width, int32_t heigh
         dot_color = (tick % 2 == 0) ? RGB(255, 59, 48) : RGB(200, 40, 32);
         badge_fill = RGB(56, 18, 22);
         badge_border = RGB(255, 69, 58);
-        state_label = L"REC 录制中";
+        state_label = L"REC";
     } else if (st == RecordingState::BackgroundRecording) {
         dot_color = (tick % 2 == 0) ? RGB(48, 209, 88) : RGB(32, 160, 64);
         badge_fill = RGB(16, 44, 26);
         badge_border = RGB(48, 209, 88);
-        state_label = L"后台录制中";
+        state_label = L"后台录制";
     } else if (st == RecordingState::Paused) {
         dot_color = RGB(255, 159, 10);
         badge_fill = RGB(52, 34, 12);
@@ -871,121 +919,122 @@ void FloatingHudWindow::on_paint_hdc(void* hdc_ptr, int32_t width, int32_t heigh
         state_label = L"已暂停";
     }
 
-    if (steam_overlay) {
-        // White-background 📽️ logo badge
-        draw_white_projector_badge(hdc, 20, 14, 30);
-        SelectObject(hdc, fontTitle);
-        SetTextColor(hdc, RGB(245, 245, 247));
-        RECT trc{60, 14, 210, 44};
-        DrawTextW(hdc, L"Gamers Recorder", -1, &trc, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    // White-background 📽️ logo badge
+    draw_white_projector_badge(hdc, 20, 14, 30);
+    SelectObject(hdc, fontTitle);
+    SetTextColor(hdc, RGB(245, 245, 247));
+    RECT trc{60, 14, 210, 44};
+    DrawTextW(hdc, L"Gamers Recorder", -1, &trc, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
-        // High-contrast REC Status Pill
-        draw_rounded_box(hdc, 218, 14, 228, 30, 15, badge_fill, badge_border);
-        HBRUSH dbr = CreateSolidBrush(dot_color);
-        HPEN dpen = CreatePen(PS_SOLID, 1, dot_color);
-        SelectObject(hdc, dbr);
-        SelectObject(hdc, dpen);
-        Ellipse(hdc, 230, 24, 240, 34);
-        DeleteObject(dbr);
-        DeleteObject(dpen);
+    // High-contrast REC Status Pill
+    draw_rounded_box(hdc, 218, 14, 204, 30, 15, badge_fill, badge_border);
+    HBRUSH dbr = CreateSolidBrush(dot_color);
+    HPEN dpen = CreatePen(PS_SOLID, 1, dot_color);
+    SelectObject(hdc, dbr);
+    SelectObject(hdc, dpen);
+    Ellipse(hdc, 230, 24, 240, 34);
+    DeleteObject(dbr);
+    DeleteObject(dpen);
 
-        wchar_t status_buf[128];
-        std::swprintf(status_buf, 128, L"%ls  %ls  ·  缓存 %llds",
-                      state_label.c_str(), format_mm_ss_w(sess_ms).c_str(), static_cast<long long>(buf_ms / 1000));
-        SelectObject(hdc, fontUi);
-        SetTextColor(hdc, RGB(245, 245, 247));
-        RECT src{248, 14, 438, 44};
-        DrawTextW(hdc, status_buf, -1, &src, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    wchar_t status_buf[128];
+    std::swprintf(status_buf, 128, L"%ls  %ls  ·  %llds",
+                  state_label.c_str(), format_mm_ss_w(sess_ms).c_str(), static_cast<long long>(buf_ms / 1000));
+    SelectObject(hdc, fontUi);
+    SetTextColor(hdc, RGB(245, 245, 247));
+    RECT src{248, 14, 416, 44};
+    DrawTextW(hdc, status_buf, -1, &src, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
-        // Centered 16:9 Live / Replay Video Stage
-        draw_rounded_box(hdc, video_stage_rect_.x - 2, video_stage_rect_.y - 2,
-                         video_stage_rect_.width + 4, video_stage_rect_.height + 4, 12, RGB(6, 6, 9), RGB(44, 44, 58));
-        HDC hdcScreen = GetDC(nullptr);
-        if (hdcScreen) {
-            int scr_w = GetSystemMetrics(SM_CXSCREEN);
-            int scr_h = GetSystemMetrics(SM_CYSCREEN);
-            SetStretchBltMode(hdc, HALFTONE);
-            StretchBlt(hdc, video_stage_rect_.x, video_stage_rect_.y, video_stage_rect_.width, video_stage_rect_.height,
-                       hdcScreen, 0, 0, scr_w, scr_h, SRCCOPY);
-            ReleaseDC(nullptr, hdcScreen);
-        }
-
-        // Video Stage Bottom-Right Timecode Pill
-        auto snap = timeline_.get_snapshot();
-        wchar_t tc_buf[64];
-        std::swprintf(tc_buf, 64, L"%ls  ·  %.1fx", format_mm_ss_w(snap.playhead_ms).c_str(), snap.playback_rate);
-        draw_rounded_box(hdc, video_stage_rect_.x + video_stage_rect_.width - 122,
-                         video_stage_rect_.y + video_stage_rect_.height - 38, 110, 26, 13, RGB(14, 14, 20), RGB(52, 52, 66));
-        SetTextColor(hdc, RGB(230, 230, 236));
-        RECT tcrc{video_stage_rect_.x + video_stage_rect_.width - 122, video_stage_rect_.y + video_stage_rect_.height - 38,
-                  video_stage_rect_.x + video_stage_rect_.width - 12, video_stage_rect_.y + video_stage_rect_.height - 12};
-        DrawTextW(hdc, tc_buf, -1, &tcrc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-    } else {
-        // Compact capsule header
-        draw_white_projector_badge(hdc, 14, 12, 28);
-        draw_rounded_box(hdc, 50, 12, 204, 30, 15, badge_fill, badge_border);
-        HBRUSH dbr = CreateSolidBrush(dot_color);
-        HPEN dpen = CreatePen(PS_SOLID, 1, dot_color);
-        SelectObject(hdc, dbr);
-        SelectObject(hdc, dpen);
-        Ellipse(hdc, 62, 22, 72, 32);
-        DeleteObject(dbr);
-        DeleteObject(dpen);
-
-        wchar_t status_buf[128];
-        std::swprintf(status_buf, 128, L"%ls %ls · %llds",
-                      state_label.c_str(), format_mm_ss_w(sess_ms).c_str(), static_cast<long long>(buf_ms / 1000));
-        SetTextColor(hdc, RGB(245, 245, 247));
-        RECT src{78, 12, 248, 42};
-        DrawTextW(hdc, status_buf, -1, &src, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    if (timeline_zoom_ > 1.01) {
+        wchar_t zbuf[32];
+        std::swprintf(zbuf, 32, L"🔍 %.1fx", timeline_zoom_);
+        draw_rounded_box(hdc, width - 140, 14, 76, 30, 15, RGB(24, 36, 56), RGB(10, 132, 255));
+        SetTextColor(hdc, RGB(140, 200, 255));
+        RECT zrc{width - 140, 14, width - 64, 44};
+        DrawTextW(hdc, zbuf, -1, &zrc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     }
 
-    // Draw interactive timeline scrubber
-    if (steam_overlay || cfg.hud.expanded_mode) {
-        auto snap = timeline_.get_snapshot();
-        draw_rounded_box(hdc, timeline_bar_rect_.x, timeline_bar_rect_.y,
-                         timeline_bar_rect_.width, timeline_bar_rect_.height, 12, RGB(20, 20, 28), RGB(44, 44, 58));
-        draw_rounded_box(hdc, timeline_bar_rect_.x + 8, timeline_bar_rect_.y + 14,
-                         timeline_bar_rect_.width - 16, timeline_bar_rect_.height - 28, 6, RGB(24, 44, 78), RGB(38, 66, 114));
+    // Centered 16:9 Live / Replay Video Stage
+    draw_rounded_box(hdc, video_stage_rect_.x - 2, video_stage_rect_.y - 2,
+                     video_stage_rect_.width + 4, video_stage_rect_.height + 4, 12, RGB(6, 6, 9), RGB(44, 44, 58));
+    HDC hdcScreen = GetDC(nullptr);
+    if (hdcScreen) {
+        int scr_w = GetSystemMetrics(SM_CXSCREEN);
+        int scr_h = GetSystemMetrics(SM_CYSCREEN);
+        SetStretchBltMode(hdc, HALFTONE);
+        StretchBlt(hdc, video_stage_rect_.x, video_stage_rect_.y, video_stage_rect_.width, video_stage_rect_.height,
+                   hdcScreen, 0, 0, scr_w, scr_h, SRCCOPY);
+        ReleaseDC(nullptr, hdcScreen);
+    }
 
-        int64_t min_t = snap.earliest_playable_ms;
-        int64_t max_t = std::max(min_t + 2000, snap.latest_live_ms);
-        int64_t span = std::max<int64_t>(1, max_t - min_t);
+    // Video Stage Bottom-Right Timecode Pill
+    auto snap = timeline_.get_snapshot();
+    wchar_t tc_buf[64];
+    std::swprintf(tc_buf, 64, L"%ls  ·  %.1fx", format_mm_ss_w(snap.playhead_ms).c_str(), snap.playback_rate);
+    draw_rounded_box(hdc, video_stage_rect_.x + video_stage_rect_.width - 122,
+                     video_stage_rect_.y + video_stage_rect_.height - 38, 110, 26, 13, RGB(14, 14, 20), RGB(52, 52, 66));
+    SetTextColor(hdc, RGB(230, 230, 236));
+    RECT tcrc{video_stage_rect_.x + video_stage_rect_.width - 122, video_stage_rect_.y + video_stage_rect_.height - 38,
+              video_stage_rect_.x + video_stage_rect_.width - 12, video_stage_rect_.y + video_stage_rect_.height - 12};
+    DrawTextW(hdc, tc_buf, -1, &tcrc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
-        int64_t cs = clip_editor_.draft_start_ms();
-        int64_t ce = clip_editor_.draft_end_ms();
-        if (ce > cs && ce >= min_t) {
-            int x1 = timeline_bar_rect_.x + static_cast<int>(((cs - min_t) * timeline_bar_rect_.width) / span);
-            int x2 = timeline_bar_rect_.x + static_cast<int>(((ce - min_t) * timeline_bar_rect_.width) / span);
-            x1 = std::clamp(x1, timeline_bar_rect_.x + 4, timeline_bar_rect_.x + timeline_bar_rect_.width - 4);
-            x2 = std::clamp(x2, timeline_bar_rect_.x + 4, timeline_bar_rect_.x + timeline_bar_rect_.width - 4);
-            draw_rounded_box(hdc, x1, timeline_bar_rect_.y + 6, std::max(8, x2 - x1), timeline_bar_rect_.height - 12, 8,
+    // Draw interactive zoomable Steam timeline scrubber
+    draw_rounded_box(hdc, timeline_bar_rect_.x, timeline_bar_rect_.y,
+                     timeline_bar_rect_.width, timeline_bar_rect_.height, 12, RGB(20, 20, 28), RGB(44, 44, 58));
+    draw_rounded_box(hdc, timeline_bar_rect_.x + 8, timeline_bar_rect_.y + 15,
+                     timeline_bar_rect_.width - 16, timeline_bar_rect_.height - 30, 6, RGB(24, 44, 78), RGB(38, 66, 114));
+
+    int64_t vis_min = 0, vis_max = 0, tot_min = 0, tot_max = 0;
+    get_visible_timeline_bounds(vis_min, vis_max, tot_min, tot_max);
+    int64_t vis_span = std::max<int64_t>(1, vis_max - vis_min);
+
+    // Interactive Yellow Clip Selection Bar with Draggable Left & Right Handles
+    int64_t cs = clip_editor_.draft_start_ms();
+    int64_t ce = clip_editor_.draft_end_ms();
+    if (ce > cs && ce >= vis_min && cs <= vis_max) {
+        int32_t x1 = std::clamp<int32_t>(x_from_time(cs), timeline_bar_rect_.x + 4, timeline_bar_rect_.x + timeline_bar_rect_.width - 12);
+        int32_t x2 = std::clamp<int32_t>(x_from_time(ce), timeline_bar_rect_.x + 12, timeline_bar_rect_.x + timeline_bar_rect_.width - 4);
+        if (x2 > x1 + 6) {
+            draw_rounded_box(hdc, x1, timeline_bar_rect_.y + 6, x2 - x1, timeline_bar_rect_.height - 12, 8,
                              RGB(122, 92, 14), RGB(255, 214, 10));
-        }
-
-        for (const auto& m : snap.markers) {
-            int mx = timeline_bar_rect_.x + static_cast<int>(((m.timestamp_ms - min_t) * timeline_bar_rect_.width) / span);
-            if (mx >= timeline_bar_rect_.x + 6 && mx <= timeline_bar_rect_.x + timeline_bar_rect_.width - 6) {
-                COLORREF mc = (m.type == MarkerType::AppSdkEvent) ? RGB(255, 159, 10) : RGB(10, 132, 255);
-                if (m.type == MarkerType::AutoScreenshot) mc = RGB(191, 90, 242);
-                draw_rounded_box(hdc, mx - 3, timeline_bar_rect_.y + 8, 6, timeline_bar_rect_.height - 16, 4, mc, mc);
+            // Crisp Yellow Left & Right Trim Handles
+            draw_rounded_box(hdc, x1 - 3, timeline_bar_rect_.y + 4, 8, timeline_bar_rect_.height - 8, 4,
+                             RGB(255, 214, 10), RGB(255, 232, 102));
+            draw_rounded_box(hdc, x2 - 5, timeline_bar_rect_.y + 4, 8, timeline_bar_rect_.height - 8, 4,
+                             RGB(255, 214, 10), RGB(255, 232, 102));
+            if (x2 - x1 > 64) {
+                wchar_t dbuf[32];
+                std::swprintf(dbuf, 32, L"%.1fs", static_cast<double>(ce - cs) / 1000.0);
+                SetTextColor(hdc, RGB(255, 240, 160));
+                RECT drc{x1 + 6, timeline_bar_rect_.y + 6, x2 - 6, timeline_bar_rect_.y + timeline_bar_rect_.height - 6};
+                DrawTextW(hdc, dbuf, -1, &drc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
             }
         }
+    }
 
-        int px = timeline_bar_rect_.x + static_cast<int>(((snap.playhead_ms - min_t) * timeline_bar_rect_.width) / span);
-        px = std::clamp(px, timeline_bar_rect_.x + 4, timeline_bar_rect_.x + timeline_bar_rect_.width - 6);
-        draw_rounded_box(hdc, px - 2, timeline_bar_rect_.y + 2, 4, timeline_bar_rect_.height - 4, 2, RGB(255, 69, 58), RGB(255, 255, 255));
-
-        if (hover_x_ >= timeline_bar_rect_.x && hover_x_ <= timeline_bar_rect_.x + timeline_bar_rect_.width &&
-            hover_y_ >= timeline_bar_rect_.y && hover_y_ <= timeline_bar_rect_.y + timeline_bar_rect_.height) {
-            double h_ratio = static_cast<double>(hover_x_ - timeline_bar_rect_.x) / static_cast<double>(std::max(1, timeline_bar_rect_.width));
-            int64_t h_ms = min_t + static_cast<int64_t>(h_ratio * span);
-            int tip_x = std::clamp(hover_x_ - 34, timeline_bar_rect_.x, timeline_bar_rect_.x + timeline_bar_rect_.width - 68);
-            draw_rounded_box(hdc, tip_x, timeline_bar_rect_.y - 26, 68, 22, 10, RGB(28, 28, 38), RGB(62, 62, 78));
-            SetTextColor(hdc, RGB(245, 245, 247));
-            RECT hrc{tip_x, timeline_bar_rect_.y - 26, tip_x + 68, timeline_bar_rect_.y - 4};
-            DrawTextW(hdc, format_mm_ss_w(h_ms).c_str(), -1, &hrc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    for (const auto& m : snap.markers) {
+        if (m.timestamp_ms < vis_min || m.timestamp_ms > vis_max) continue;
+        int32_t mx = x_from_time(m.timestamp_ms);
+        if (mx >= timeline_bar_rect_.x + 6 && mx <= timeline_bar_rect_.x + timeline_bar_rect_.width - 6) {
+            COLORREF mc = (m.type == MarkerType::AppSdkEvent) ? RGB(255, 159, 10) : RGB(10, 132, 255);
+            if (m.type == MarkerType::AutoScreenshot) mc = RGB(191, 90, 242);
+            draw_rounded_box(hdc, mx - 3, timeline_bar_rect_.y + 8, 6, timeline_bar_rect_.height - 16, 4, mc, mc);
         }
+    }
+
+    if (snap.playhead_ms >= vis_min && snap.playhead_ms <= vis_max) {
+        int32_t px = std::clamp<int32_t>(x_from_time(snap.playhead_ms), timeline_bar_rect_.x + 4, timeline_bar_rect_.x + timeline_bar_rect_.width - 6);
+        draw_rounded_box(hdc, px - 2, timeline_bar_rect_.y + 2, 4, timeline_bar_rect_.height - 4, 2, RGB(255, 69, 58), RGB(255, 255, 255));
+    }
+
+    if (hover_x_ >= timeline_bar_rect_.x && hover_x_ <= timeline_bar_rect_.x + timeline_bar_rect_.width &&
+        hover_y_ >= timeline_bar_rect_.y && hover_y_ <= timeline_bar_rect_.y + timeline_bar_rect_.height) {
+        double h_ratio = static_cast<double>(hover_x_ - timeline_bar_rect_.x) / static_cast<double>(std::max<int32_t>(1, timeline_bar_rect_.width));
+        int64_t h_ms = vis_min + static_cast<int64_t>(h_ratio * static_cast<double>(vis_span));
+        int32_t tip_x = std::clamp<int32_t>(hover_x_ - 34, timeline_bar_rect_.x, timeline_bar_rect_.x + timeline_bar_rect_.width - 68);
+        draw_rounded_box(hdc, tip_x, timeline_bar_rect_.y - 26, 68, 22, 10, RGB(28, 28, 38), RGB(62, 62, 78));
+        SetTextColor(hdc, RGB(245, 245, 247));
+        RECT hrc{tip_x, timeline_bar_rect_.y - 26, tip_x + 68, timeline_bar_rect_.y - 4};
+        DrawTextW(hdc, format_mm_ss_w(h_ms).c_str(), -1, &hrc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     }
 
     // Draw action buttons with hover effect

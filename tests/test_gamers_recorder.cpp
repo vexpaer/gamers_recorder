@@ -386,20 +386,20 @@ bool test_ui_tray_screenshots_and_search(const std::filesystem::path& tmp_dir) {
     GR_ASSERT(app.hud().is_full_screen_overlay());
     app.hud().show();
     GR_ASSERT(app.hud().is_visible());
-    app.hud().set_expanded_mode(true);
-    GR_ASSERT(app.hud().is_expanded_mode());
     app.hud().set_opacity(0.75f);
     GR_ASSERT(app.hud().opacity() > 0.74f && app.hud().opacity() < 0.76f);
-    app.hud().set_mouse_click_through(true);
-    GR_ASSERT(app.hud().is_mouse_click_through());
 
     // Storage root switching support
     app.ring_buffer().set_storage_root(tmp_dir / "custom_media");
     GR_ASSERT(app.ring_buffer().storage_root() == (tmp_dir / "custom_media"));
 
-    // MainWindow tab switching & close-to-tray behavior (Section 2, 11.3, 16)
-    app.main_window().show_and_Switch_tab(MainViewTab::ClipEditor);
+    // MainWindow tab switching, UI scale, & close-to-tray behavior
+    app.main_window().set_ui_scale(1.2f);
+    GR_ASSERT(app.main_window().ui_scale() > 1.19f && app.main_window().ui_scale() < 1.21f);
+    app.main_window().show_and_Switch_tab(MainViewTab::CaptureContent);
     GR_ASSERT(app.main_window().is_visible());
+    GR_ASSERT(app.main_window().active_tab() == MainViewTab::CaptureContent);
+    app.main_window().show_and_Switch_tab(MainViewTab::ClipEditor);
     GR_ASSERT(app.main_window().active_tab() == MainViewTab::ClipEditor);
     GR_ASSERT(app.main_window().handle_close_request());  // Returns true = minimized to tray
     GR_ASSERT(!app.main_window().is_visible());

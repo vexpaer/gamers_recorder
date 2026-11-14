@@ -74,11 +74,12 @@ struct GlobalConfig {
     std::string cloud_share_endpoint = "https://share.gamers-recorder.local/api/v1/upload";
     uint32_t share_link_expiry_hours = 48;                   // Default 48 hours
 
-    // Section 11 & 15: System & Privacy Behavior
+    // Section 11 & 15: System & Privacy Behavior & UI Scale
     bool start_with_windows = true;
     bool minimize_to_tray_on_close = true;
     bool pause_on_lock_screen = true;
     bool show_hotkey_notifications = true;
+    float ui_scale = 1.0f;
 
     // Section 5: Global Hotkeys (supports multiple bindings per action)
     std::map<HotkeyAction, std::vector<HotkeyCombo>> hotkeys;

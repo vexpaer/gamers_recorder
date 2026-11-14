@@ -187,10 +187,6 @@ void RecorderOrchestrator::wire_callbacks() {
             case HudButtonAction::ToggleManualRecording:
                 handle_hotkey_action(HotkeyAction::ToggleManualRecording);
                 break;
-            case HudButtonAction::OpenClipEditorWindow:
-                hud_.hide();
-                main_window_.show_and_Switch_tab(MainViewTab::ClipEditor);
-                break;
             default:
                 break;
         }

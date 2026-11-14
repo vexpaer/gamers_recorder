@@ -291,6 +291,7 @@ JsonValue ConfigManager::to_json(const GlobalConfig& cfg) {
     root["minimize_to_tray_on_close"] = cfg.minimize_to_tray_on_close;
     root["pause_on_lock_screen"] = cfg.pause_on_lock_screen;
     root["show_hotkey_notifications"] = cfg.show_hotkey_notifications;
+    root["ui_scale"] = static_cast<double>(cfg.ui_scale);
 
     JsonValue hotkeys_obj = JsonValue::make_object();
     for (const auto& [action, combos] : cfg.hotkeys) {
@@ -395,12 +396,12 @@ GlobalConfig ConfigManager::from_json(const JsonValue& root) {
         cfg.hud.always_on_top = h["always_on_top"].as_bool(true);
         cfg.hud.pos_x = static_cast<int32_t>(h["pos_x"].as_int64(60));
         cfg.hud.pos_y = static_cast<int32_t>(h["pos_y"].as_int64(60));
-        cfg.hud.expanded_mode = h["expanded_mode"].as_bool(true);
+        cfg.hud.expanded_mode = true;
         cfg.hud.auto_hide = h["auto_hide"].as_bool(false);
         cfg.hud.auto_hide_seconds = static_cast<uint32_t>(h["auto_hide_seconds"].as_uint64(8));
-        cfg.hud.mouse_click_through = h["mouse_click_through"].as_bool(false);
+        cfg.hud.mouse_click_through = false;
         cfg.hud.exclude_from_capture = h["exclude_from_capture"].as_bool(true);
-        cfg.hud.full_screen_dim_overlay = h["full_screen_dim_overlay"].as_bool(true);
+        cfg.hud.full_screen_dim_overlay = true;
         cfg.hud.backdrop_dim_opacity = static_cast<float>(h["backdrop_dim_opacity"].as_double(0.72));
         cfg.hud.show_rec_corner_badge = h["show_rec_corner_badge"].as_bool(true);
     }
@@ -418,6 +419,7 @@ GlobalConfig ConfigManager::from_json(const JsonValue& root) {
     cfg.minimize_to_tray_on_close = root["minimize_to_tray_on_close"].as_bool(true);
     cfg.pause_on_lock_screen = root["pause_on_lock_screen"].as_bool(true);
     cfg.show_hotkey_notifications = root["show_hotkey_notifications"].as_bool(true);
+    cfg.ui_scale = std::clamp(static_cast<float>(root["ui_scale"].as_double(1.0)), 0.75f, 1.60f);
 
     if (root.contains("hotkeys") && root["hotkeys"].is_object()) {
         cfg.hotkeys.clear();
