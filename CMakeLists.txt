@@ -66,6 +66,9 @@ target_link_libraries(gamers_recorder_core PUBLIC
 
 if(WIN32)
     target_compile_definitions(gamers_recorder_core PUBLIC NOMINMAX _CRT_SECURE_NO_WARNINGS)
+    if(MSVC)
+        target_compile_options(gamers_recorder_core PUBLIC /utf-8)
+    endif()
     target_link_libraries(gamers_recorder_core PUBLIC
         user32
         gdi32
@@ -90,6 +93,12 @@ target_link_libraries(gamers_recorder PRIVATE gamers_recorder_core)
 
 add_executable(gamers_recorder_installer src/app/installer_main.cpp)
 target_link_libraries(gamers_recorder_installer PRIVATE gamers_recorder_core)
+
+if(WIN32 AND MSVC)
+    # Build as true Windows GUI applications (SUBSYSTEM:WINDOWS) so no black console window pops up
+    target_link_options(gamers_recorder PRIVATE "/SUBSYSTEM:WINDOWS" "/ENTRY:mainCRTStartup")
+    target_link_options(gamers_recorder_installer PRIVATE "/SUBSYSTEM:WINDOWS" "/ENTRY:mainCRTStartup")
+endif()
 
 enable_testing()
 add_executable(gamers_recorder_tests tests/test_gamers_recorder.cpp)

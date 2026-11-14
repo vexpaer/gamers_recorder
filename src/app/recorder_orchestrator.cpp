@@ -3,6 +3,13 @@
 #include <iostream>
 #include <system_error>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+
 namespace gamers_recorder {
 
 RecorderOrchestrator::RecorderOrchestrator(const std::filesystem::path& workspace_dir)
@@ -57,6 +64,7 @@ bool RecorderOrchestrator::initialize(bool start_minimized_to_tray) {
     tray_.initialize(main_window_.native_handle(), RecordingState::Idle);
     hotkeys_.register_all(main_window_.native_handle());
     ipc_server_.start();
+    shares_.start_lan_server();
 
     if (cfg.start_with_windows) {
         TrayController::set_windows_autostart(true);
@@ -67,10 +75,13 @@ bool RecorderOrchestrator::initialize(bool start_minimized_to_tray) {
     // Section 3.1: Automatically start background recording if configured
     if (cfg.recording_mode == RecordingMode::Background) {
         start_background_recording("Windows Desktop", "explorer.exe");
+        pump_capture_tick();
+        clip_editor_.begin_clip_at_playhead();
     } else if (cfg.recording_mode == RecordingMode::Off) {
         set_recording_mode(RecordingMode::Off);
     }
 
+    main_window_.render();
     return true;
 }
 
@@ -89,6 +100,34 @@ void RecorderOrchestrator::shutdown() {
 }
 
 void RecorderOrchestrator::wire_callbacks() {
+    main_window_.set_auxiliary_controllers(&screenshots_, &ipc_server_, &hud_, &tray_);
+
+    MainWindow::HostCallbacks host_cbs;
+    host_cbs.get_recording_state = [this]() { return state_; };
+    host_cbs.toggle_manual_recording = [this]() { handle_hotkey_action(HotkeyAction::ToggleManualRecording); };
+    host_cbs.toggle_pause_resume = [this]() { toggle_pause_resume(); };
+    host_cbs.take_screenshot = [this]() { handle_hotkey_action(HotkeyAction::TakeScreenshot); };
+    host_cbs.toggle_floating_hud = [this]() { hud_.toggle_visibility(); };
+    host_cbs.on_timer_tick = [this]() {
+        if (state_ == RecordingState::BackgroundRecording || state_ == RecordingState::ManualRecording) {
+            pump_capture_tick();
+            auto snap = timeline_.get_snapshot();
+            int64_t sess_dur = std::max<int64_t>(0, snap.latest_live_ms - snap.earliest_playable_ms);
+            int64_t buf_dur = db_.get_unprotected_background_duration_ms();
+            hud_.update_recording_metrics(state_, sess_dur, buf_dur);
+        }
+    };
+    host_cbs.on_hotkey_id = [this](int id) { hotkeys_.handle_hotkey_id(id); };
+    host_cbs.on_session_lock = [this](bool locked) { on_session_lock_changed(locked); };
+    host_cbs.on_apply_config = [this]() { set_recording_mode(config_.get_config().recording_mode); };
+    host_cbs.on_request_exit = [this]() {
+        shutdown();
+#ifdef _WIN32
+        PostQuitMessage(0);
+#endif
+    };
+    main_window_.set_host_callbacks(std::move(host_cbs));
+
     ring_buffer_.set_low_disk_callback([this](uint64_t free_bytes, uint64_t /*threshold*/) {
         state_ = RecordingState::LowDiskSpace;
         tray_.update_state(RecordingState::LowDiskSpace, "Free: " + std::to_string(free_bytes / (1024 * 1024)) + " MB");
@@ -115,9 +154,11 @@ void RecorderOrchestrator::wire_callbacks() {
         switch (act) {
             case HudButtonAction::AddMarker:
                 timeline_.add_user_marker(0, "HUD Marker");
+                main_window_.set_status_banner("✓ 已通过悬浮面板添加时间轴标记");
                 break;
             case HudButtonAction::SaveRecentClip:
                 clip_editor_.save_recent_seconds(30, "HUD Quick Clip");
+                main_window_.set_status_banner("✓ 已通过悬浮面板保存最近 30 秒片段");
                 break;
             case HudButtonAction::TogglePauseResume:
                 toggle_pause_resume();
@@ -327,7 +368,6 @@ void RecorderOrchestrator::on_foreground_app_changed(const std::string& exe_name
 
     AppProfile prof = config_.resolve_effective_profile(exe_name);
     if (prof.mode == RecordingMode::Off) {
-        // Section 3.4 & 15: Do Not Record application privacy rule
         stop_recording();
         tray_.update_state(RecordingState::Idle, "Not recording " + exe_name);
         return;
@@ -392,6 +432,8 @@ void RecorderOrchestrator::handle_hotkey_action(HotkeyAction action) {
             break;
         }
     }
+    main_window_.render();
+    hud_.render_frame();
 }
 
 void RecorderOrchestrator::handle_tray_command(TrayMenuCommand cmd) {
@@ -425,6 +467,9 @@ void RecorderOrchestrator::handle_tray_command(TrayMenuCommand cmd) {
             break;
         case TrayMenuCommand::ExitApp:
             shutdown();
+#ifdef _WIN32
+            PostQuitMessage(0);
+#endif
             break;
     }
 }

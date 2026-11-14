@@ -1,5 +1,6 @@
 #include "gamers_recorder/app/recorder_orchestrator.hpp"
 
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <iostream>
@@ -34,16 +35,31 @@ int main(int argc, char* argv[]) {
     }
 
     std::filesystem::path app_dir = std::filesystem::current_path() / "gamers_recorder_data";
+#ifdef _WIN32
+    if (const char* local_appdata = std::getenv("LOCALAPPDATA")) {
+        if (local_appdata[0] != '\0') {
+            app_dir = std::filesystem::path(local_appdata) / "gamers_recorder";
+        }
+    }
+#endif
+
     gamers_recorder::RecorderOrchestrator orchestrator(app_dir);
     if (!orchestrator.initialize(minimized)) {
         std::cerr << "Failed to initialize gamers_recorder.\n";
+#ifdef _WIN32
+        MessageBoxW(
+            nullptr,
+            L"gamers_recorder 初始化失败，请检查本地磁盘权限或数据目录。",
+            L"gamers_recorder 错误",
+            MB_OK | MB_ICONERROR);
+#endif
         return 1;
     }
 
 #ifdef _WIN32
     MSG msg{};
     while (GetMessage(&msg, nullptr, 0, 0) > 0) {
-        if (msg.message == WM_HOTKEY) {
+        if (msg.message == WM_HOTKEY && msg.hwnd == nullptr) {
             orchestrator.hotkeys().handle_hotkey_id(static_cast<int>(msg.wParam));
         }
         TranslateMessage(&msg);

@@ -8,6 +8,7 @@
 #include <functional>
 #include <mutex>
 #include <string>
+#include <vector>
 
 namespace gamers_recorder {
 
@@ -23,7 +24,17 @@ enum class HudButtonAction {
     SetClipStart = 8,
     SetClipEnd = 9,
     SaveClipDraft = 10,
-    OpenClipEditorWindow = 11
+    OpenClipEditorWindow = 11,
+    HideHud = 12
+};
+
+struct HudButtonRect {
+    int32_t x = 0;
+    int32_t y = 0;
+    int32_t w = 0;
+    int32_t h = 0;
+    HudButtonAction action = HudButtonAction::AddMarker;
+    std::wstring label;
 };
 
 class FloatingHudWindow {
@@ -52,6 +63,7 @@ public:
     bool is_mouse_click_through() const;
 
     // Section 6.4: Ensure WDA_EXCLUDEFROMCAPTURE is active so HUD is never recorded
+    void set_exclude_from_capture(bool exclude);
     bool is_excluded_from_capture() const { return excluded_from_capture_; }
 
     void update_recording_metrics(RecordingState state, int64_t session_duration_ms, int64_t buffer_duration_ms);
@@ -61,8 +73,14 @@ public:
     uint64_t native_handle() const { return hwnd_; }
     void render_frame();
 
+    // Win32 event handlers called from WndProc
+    void on_paint_hdc(void* hdc_ptr, int32_t width, int32_t height);
+    bool on_mouse_down(int32_t x, int32_t y);
+    void on_window_moved(int32_t new_x, int32_t new_y);
+
 private:
     void apply_window_styles();
+    void rebuild_button_layout(int32_t width, int32_t height, bool expanded);
 
     ConfigManager& config_mgr_;
     TimelineController& timeline_;
@@ -74,6 +92,8 @@ private:
     RecordingState state_ = RecordingState::BackgroundRecording;
     int64_t session_duration_ms_ = 0;
     int64_t buffer_duration_ms_ = 0;
+    std::vector<HudButtonRect> buttons_;
+    ScreenRect timeline_bar_rect_{20, 68, 780, 32};
     ActionHandler action_handler_;
 };
 
