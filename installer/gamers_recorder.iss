@@ -1,8 +1,8 @@
-; Inno Setup Script for gamers_recorder v0.1.0 (Windows x64 Native Instant Replay)
+; Inno Setup Script for gamers_recorder v0.1.1 (Windows x64 Native Instant Replay)
 ; Supports non-admin per-user installation, system tray startup, and clean uninstallation.
 
 #define MyAppName "gamers_recorder"
-#define MyAppVersion "0.1.0"
+#define MyAppVersion "0.1.1"
 #define MyAppPublisher "gamers_recorder Open Source Project"
 #define MyAppURL "https://github.com/vexpaer/gamers_recorder"
 #define MyAppExeName "gamers_recorder.exe"
@@ -32,7 +32,7 @@ UninstallDisplayIcon={app}\{#MyAppExeName}
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
-Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "startup"; Description: "Start {#MyAppName} automatically when Windows starts (System Tray)"; GroupDescription: "Background Recording:"
 
 [Files]

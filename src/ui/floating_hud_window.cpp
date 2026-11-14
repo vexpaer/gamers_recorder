@@ -18,13 +18,16 @@ namespace gamers_recorder {
 #ifdef _WIN32
 namespace {
 
-std::wstring utf8_to_wide(const std::string& str) {
-    if (str.empty()) return L"";
-    int len = MultiByteToWideChar(CP_UTF8, 0, str.c_str(), -1, nullptr, 0);
-    if (len <= 0) return L"";
-    std::wstring out(static_cast<size_t>(len - 1), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, str.c_str(), -1, out.data(), len);
-    return out;
+void draw_rounded_box(HDC hdc, int x, int y, int w, int h, int radius, COLORREF fill, COLORREF border) {
+    HBRUSH br = CreateSolidBrush(fill);
+    HPEN pen = CreatePen(PS_SOLID, 1, border);
+    HGDIOBJ old_br = SelectObject(hdc, br);
+    HGDIOBJ old_pen = SelectObject(hdc, pen);
+    RoundRect(hdc, x, y, x + w, y + h, radius, radius);
+    SelectObject(hdc, old_br);
+    SelectObject(hdc, old_pen);
+    DeleteObject(br);
+    DeleteObject(pen);
 }
 
 LRESULT CALLBACK FloatingHudWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -43,8 +46,8 @@ LRESULT CALLBACK FloatingHudWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
             if (self && hdc) {
                 RECT rc{};
                 GetClientRect(hwnd, &rc);
-                int w = rc.right - rc.left;
-                int h = rc.bottom - rc.top;
+                int w = std::max<int>(1, rc.right - rc.left);
+                int h = std::max<int>(1, rc.bottom - rc.top);
                 HDC memDC = CreateCompatibleDC(hdc);
                 HBITMAP memBmp = CreateCompatibleBitmap(hdc, w, h);
                 HGDIOBJ oldBmp = SelectObject(memDC, memBmp);
@@ -64,7 +67,7 @@ LRESULT CALLBACK FloatingHudWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                 InvalidateRect(hwnd, nullptr, FALSE);
                 return 0;
             }
-            // Allow dragging the floating HUD by clicking empty space
+            // Drag capsule by clicking empty area
             ReleaseCapture();
             SendMessageA(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
             return 0;
@@ -95,48 +98,47 @@ FloatingHudWindow::~FloatingHudWindow() {
 
 void FloatingHudWindow::rebuild_button_layout(int32_t width, int32_t /*height*/, bool expanded) {
     buttons_.clear();
-    // Top row action buttons (Compact & Expanded)
-    int32_t bx = 280;
-    int32_t by = 12;
+    int32_t bx = 246;
+    int32_t by = 10;
     int32_t bh = 32;
-    buttons_.push_back({bx, by, 78, bh, HudButtonAction::AddMarker, L"🔖 打点"});
-    bx += 86;
-    buttons_.push_back({bx, by, 96, bh, HudButtonAction::SaveRecentClip, L"⚡ 保存30秒"});
-    bx += 104;
-    buttons_.push_back({bx, by, 82, bh, HudButtonAction::TogglePauseResume, L"⏸ 暂停/继续"});
-    bx += 90;
-    buttons_.push_back({bx, by, 96, bh, HudButtonAction::ToggleCompactExpanded, expanded ? L"▲ 收起时间轴" : L"▼ 展开时间轴"});
-    bx += 104;
-    buttons_.push_back({bx, by, 78, bh, HudButtonAction::OpenClipEditorWindow, L"🎬 主界面"});
-    bx += 86;
-    buttons_.push_back({bx, by, 36, bh, HudButtonAction::HideHud, L"✕"});
+    buttons_.push_back({bx, by, 68, bh, HudButtonAction::AddMarker, L"打点"});
+    bx += 76;
+    buttons_.push_back({bx, by, 84, bh, HudButtonAction::SaveRecentClip, L"闪存 30s"});
+    bx += 92;
+    buttons_.push_back({bx, by, 68, bh, HudButtonAction::TogglePauseResume, L"暂停"});
+    bx += 76;
+    buttons_.push_back({bx, by, 76, bh, HudButtonAction::ToggleCompactExpanded, expanded ? L"收起" : L"时间轴"});
+    bx += 84;
+    buttons_.push_back({bx, by, 76, bh, HudButtonAction::OpenClipEditorWindow, L"主界面"});
+    bx += 84;
+    buttons_.push_back({bx, by, 32, bh, HudButtonAction::HideHud, L"✕"});
 
     if (expanded) {
-        timeline_bar_rect_ = ScreenRect{20, 62, width - 40, 38};
-        int32_t ex = 20;
-        int32_t ey = 114;
-        int32_t eh = 34;
-        buttons_.push_back({ex, ey, 96, eh, HudButtonAction::PrevEvent, L"⏮ 上一事件"});
-        ex += 104;
-        buttons_.push_back({ex, ey, 96, eh, HudButtonAction::PlayPauseTimeline, L"⏯ 播放/暂停"});
-        ex += 104;
-        buttons_.push_back({ex, ey, 96, eh, HudButtonAction::NextEvent, L"下一事件 ⏭"});
-        ex += 116;
-        buttons_.push_back({ex, ey, 92, eh, HudButtonAction::BeginClipDraft, L"✂ 新建剪辑"});
-        ex += 100;
-        buttons_.push_back({ex, ey, 92, eh, HudButtonAction::SetClipStart, L"[ 设为起点"});
-        ex += 100;
-        buttons_.push_back({ex, ey, 92, eh, HudButtonAction::SetClipEnd, L"] 设为终点"});
-        ex += 100;
-        buttons_.push_back({ex, ey, 110, eh, HudButtonAction::SaveClipDraft, L"💾 保存片段"});
+        timeline_bar_rect_ = ScreenRect{18, 56, width - 36, 32};
+        int32_t ex = 18;
+        int32_t ey = 102;
+        int32_t eh = 30;
+        buttons_.push_back({ex, ey, 72, eh, HudButtonAction::PrevEvent, L"⏮ 事件"});
+        ex += 80;
+        buttons_.push_back({ex, ey, 76, eh, HudButtonAction::PlayPauseTimeline, L"⏯ 播放"});
+        ex += 84;
+        buttons_.push_back({ex, ey, 72, eh, HudButtonAction::NextEvent, L"事件 ⏭"});
+        ex += 88;
+        buttons_.push_back({ex, ey, 80, eh, HudButtonAction::BeginClipDraft, L"新建选区"});
+        ex += 88;
+        buttons_.push_back({ex, ey, 74, eh, HudButtonAction::SetClipStart, L"[ 起点"});
+        ex += 82;
+        buttons_.push_back({ex, ey, 74, eh, HudButtonAction::SetClipEnd, L"终点 ]"});
+        ex += 82;
+        buttons_.push_back({ex, ey, 88, eh, HudButtonAction::SaveClipDraft, L"保存片段"});
     }
 }
 
 bool FloatingHudWindow::create() {
     auto cfg = config_mgr_.get_config();
     excluded_from_capture_ = cfg.hud.exclude_from_capture;
-    int width = cfg.hud.expanded_mode ? 840 : 840;
-    int height = cfg.hud.expanded_mode ? 164 : 56;
+    int width = 716;
+    int height = cfg.hud.expanded_mode ? 146 : 52;
     rebuild_button_layout(width, height, cfg.hud.expanded_mode);
 
 #ifdef _WIN32
@@ -156,7 +158,7 @@ bool FloatingHudWindow::create() {
     HWND hwnd = CreateWindowExA(
         ex_style,
         wc.lpszClassName,
-        "gamers_recorder HUD",
+        "Gamers Recorder HUD",
         WS_POPUP,
         cfg.hud.pos_x,
         cfg.hud.pos_y,
@@ -172,7 +174,7 @@ bool FloatingHudWindow::create() {
         BYTE alpha = static_cast<BYTE>(std::clamp(cfg.hud.opacity, 0.2f, 1.0f) * 255.0f);
         SetLayeredWindowAttributes(hwnd, 0, alpha, LWA_ALPHA);
 
-        HRGN rgn = CreateRoundRectRgn(0, 0, width, height, cfg.hud.corner_radius_px * 2, cfg.hud.corner_radius_px * 2);
+        HRGN rgn = CreateRoundRectRgn(0, 0, width, height, 24, 24);
         SetWindowRgn(hwnd, rgn, TRUE);
 
         if (cfg.hud.exclude_from_capture) {
@@ -284,8 +286,8 @@ void FloatingHudWindow::set_exclude_from_capture(bool exclude) {
 
 void FloatingHudWindow::apply_window_styles() {
     auto cfg = config_mgr_.get_config();
-    int width = 840;
-    int height = cfg.hud.expanded_mode ? 164 : 56;
+    int width = 716;
+    int height = cfg.hud.expanded_mode ? 146 : 52;
     rebuild_button_layout(width, height, cfg.hud.expanded_mode);
 
 #ifdef _WIN32
@@ -303,7 +305,7 @@ void FloatingHudWindow::apply_window_styles() {
     BYTE alpha = static_cast<BYTE>(std::clamp(cfg.hud.opacity, 0.2f, 1.0f) * 255.0f);
     SetLayeredWindowAttributes(hwnd, 0, alpha, LWA_ALPHA);
     SetWindowPos(hwnd, HWND_TOPMOST, cfg.hud.pos_x, cfg.hud.pos_y, width, height, SWP_NOACTIVATE);
-    HRGN rgn = CreateRoundRectRgn(0, 0, width, height, cfg.hud.corner_radius_px * 2, cfg.hud.corner_radius_px * 2);
+    HRGN rgn = CreateRoundRectRgn(0, 0, width, height, 24, 24);
     SetWindowRgn(hwnd, rgn, TRUE);
     if (visible_) {
         InvalidateRect(hwnd, nullptr, FALSE);
@@ -347,7 +349,7 @@ void FloatingHudWindow::trigger_button(HudButtonAction action) {
             clip_editor_.set_clip_end(timeline_.playhead_ms());
             break;
         case HudButtonAction::SaveClipDraft:
-            clip_editor_.save_draft_clip("HUD Clip", "Saved from Floating HUD");
+            clip_editor_.save_draft_clip("HUD 剪辑", "");
             break;
         case HudButtonAction::HideHud:
             hide();
@@ -394,21 +396,12 @@ bool FloatingHudWindow::on_mouse_down(int32_t x, int32_t y) {
 void FloatingHudWindow::on_paint_hdc(void* hdc_ptr, int32_t width, int32_t height) {
 #ifdef _WIN32
     HDC hdc = static_cast<HDC>(hdc_ptr);
-    RECT rc{0, 0, width, height};
-    HBRUSH bg_brush = CreateSolidBrush(RGB(15, 23, 42));  // #0F172A
-    FillRect(hdc, &rc, bg_brush);
-    DeleteObject(bg_brush);
-
-    // Subtle border
-    HPEN border_pen = CreatePen(PS_SOLID, 1, RGB(51, 65, 85));
-    HGDIOBJ old_pen = SelectObject(hdc, border_pen);
-    HGDIOBJ old_brush = SelectObject(hdc, GetStockObject(NULL_BRUSH));
-    RoundRect(hdc, 0, 0, width - 1, height - 1, 20, 20);
+    draw_rounded_box(hdc, 0, 0, width - 1, height - 1, 24, RGB(14, 14, 18), RGB(38, 38, 48));
 
     HFONT hFont = CreateFontW(
-        -14, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
+        -13, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-        CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Microsoft YaHei UI");
+        CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI Variable Display");
     HGDIOBJ old_font = SelectObject(hdc, hFont);
     SetBkMode(hdc, TRANSPARENT);
 
@@ -421,103 +414,93 @@ void FloatingHudWindow::on_paint_hdc(void* hdc_ptr, int32_t width, int32_t heigh
         buf_ms = buffer_duration_ms_;
     }
 
-    // Status indicator dot
-    COLORREF dot_color = RGB(16, 185, 129);  // Emerald green for background recording
-    std::wstring state_label = L"后台录制中";
+    COLORREF dot_color = RGB(48, 209, 88);  // Apple System Green
+    std::wstring state_label = L"后台";
     if (st == RecordingState::ManualRecording) {
-        dot_color = RGB(239, 68, 68);
-        state_label = L"手动录制中";
+        dot_color = RGB(255, 69, 58);       // Apple System Red
+        state_label = L"录制";
     } else if (st == RecordingState::Paused) {
-        dot_color = RGB(245, 158, 11);
-        state_label = L"已暂停";
+        dot_color = RGB(255, 159, 10);      // Apple System Orange
+        state_label = L"暂停";
     } else if (st == RecordingState::Idle) {
-        dot_color = RGB(148, 163, 184);
-        state_label = L"未录制";
+        dot_color = RGB(134, 134, 139);
+        state_label = L"待机";
     }
-    HBRUSH dot_brush = CreateSolidBrush(dot_color);
-    SelectObject(hdc, dot_brush);
-    Ellipse(hdc, 16, 20, 28, 32);
-    DeleteObject(dot_brush);
 
-    wchar_t status_buf[256];
+    HBRUSH dot_brush = CreateSolidBrush(dot_color);
+    HPEN dot_pen = CreatePen(PS_SOLID, 1, dot_color);
+    SelectObject(hdc, dot_brush);
+    SelectObject(hdc, dot_pen);
+    Ellipse(hdc, 18, 21, 28, 31);
+    DeleteObject(dot_brush);
+    DeleteObject(dot_pen);
+
+    wchar_t status_buf[128];
     std::swprintf(
         status_buf,
         sizeof(status_buf) / sizeof(wchar_t),
-        L"%ls  |  时长 %02lld:%02lld  |  缓存 %llds",
+        L"📽️ %ls  %02lld:%02lld  ·  %llds",
         state_label.c_str(),
         static_cast<long long>((sess_ms / 1000) / 60),
         static_cast<long long>((sess_ms / 1000) % 60),
         static_cast<long long>(buf_ms / 1000));
-    SetTextColor(hdc, RGB(248, 250, 252));
-    RECT status_rc{36, 12, 275, 44};
+    SetTextColor(hdc, RGB(245, 245, 247));
+    RECT status_rc{36, 10, 240, 42};
     DrawTextW(hdc, status_buf, -1, &status_rc, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
-    // Draw buttons
+    // Draw pill buttons
     for (const auto& btn : buttons_) {
+        bool is_accent = (btn.action == HudButtonAction::SaveClipDraft || btn.action == HudButtonAction::SaveRecentClip);
+        COLORREF fill = is_accent ? RGB(10, 132, 255) : RGB(28, 28, 36);
+        COLORREF border = is_accent ? RGB(40, 150, 255) : RGB(44, 44, 56);
+        draw_rounded_box(hdc, btn.x, btn.y, btn.w, btn.h, 12, fill, border);
         RECT brc{btn.x, btn.y, btn.x + btn.w, btn.y + btn.h};
-        HBRUSH bbrush = CreateSolidBrush(
-            btn.action == HudButtonAction::SaveClipDraft || btn.action == HudButtonAction::SaveRecentClip
-                ? RGB(37, 99, 235)
-                : RGB(30, 41, 59));
-        FillRect(hdc, &brc, bbrush);
-        DeleteObject(bbrush);
-        SetTextColor(hdc, RGB(241, 245, 249));
+        SetTextColor(hdc, RGB(245, 245, 247));
         DrawTextW(hdc, btn.label.c_str(), -1, &brc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     }
 
     // Expanded timeline bar
     if (is_expanded_mode()) {
         auto snap = timeline_.get_snapshot();
-        RECT trc{
+        draw_rounded_box(
+            hdc,
             timeline_bar_rect_.x,
             timeline_bar_rect_.y,
-            timeline_bar_rect_.x + timeline_bar_rect_.width,
-            timeline_bar_rect_.y + timeline_bar_rect_.height};
-        HBRUSH tbg = CreateSolidBrush(RGB(30, 41, 59));
-        FillRect(hdc, &trc, tbg);
-        DeleteObject(tbg);
+            timeline_bar_rect_.width,
+            timeline_bar_rect_.height,
+            10,
+            RGB(24, 24, 32),
+            RGB(42, 42, 54));
 
         int64_t min_t = snap.earliest_playable_ms;
         int64_t max_t = std::max(min_t + 2000, snap.latest_live_ms);
         int64_t span = std::max<int64_t>(1, max_t - min_t);
 
-        // Draw clip selection range if active
         int64_t cs = clip_editor_.draft_start_ms();
         int64_t ce = clip_editor_.draft_end_ms();
         if (ce > cs && cs >= min_t) {
-            int x1 = trc.left + static_cast<int>(((cs - min_t) * (trc.right - trc.left)) / span);
-            int x2 = trc.left + static_cast<int>(((ce - min_t) * (trc.right - trc.left)) / span);
-            RECT crc{std::clamp<LONG>(x1, trc.left, trc.right), trc.top + 2, std::clamp<LONG>(x2, trc.left, trc.right), trc.bottom - 2};
-            HBRUSH cbrush = CreateSolidBrush(RGB(180, 130, 20));
-            FillRect(hdc, &crc, cbrush);
-            DeleteObject(cbrush);
+            int x1 = timeline_bar_rect_.x + static_cast<int>(((cs - min_t) * timeline_bar_rect_.width) / span);
+            int x2 = timeline_bar_rect_.x + static_cast<int>(((ce - min_t) * timeline_bar_rect_.width) / span);
+            x1 = std::clamp(x1, timeline_bar_rect_.x, timeline_bar_rect_.x + timeline_bar_rect_.width);
+            x2 = std::clamp(x2, timeline_bar_rect_.x, timeline_bar_rect_.x + timeline_bar_rect_.width);
+            draw_rounded_box(hdc, x1, timeline_bar_rect_.y + 3, std::max(6, x2 - x1), timeline_bar_rect_.height - 6, 6, RGB(140, 100, 12), RGB(255, 214, 10));
         }
 
-        // Draw event markers on timeline
         for (const auto& m : snap.markers) {
-            int mx = trc.left + static_cast<int>(((m.timestamp_ms - min_t) * (trc.right - trc.left)) / span);
-            if (mx >= trc.left && mx <= trc.right) {
-                RECT mrc{mx - 3, trc.top + 4, mx + 3, trc.bottom - 4};
-                HBRUSH mbrush = CreateSolidBrush(m.type == MarkerType::AppSdkEvent ? RGB(245, 158, 11) : RGB(59, 130, 246));
-                FillRect(hdc, &mrc, mbrush);
-                DeleteObject(mbrush);
+            int mx = timeline_bar_rect_.x + static_cast<int>(((m.timestamp_ms - min_t) * timeline_bar_rect_.width) / span);
+            if (mx >= timeline_bar_rect_.x && mx <= timeline_bar_rect_.x + timeline_bar_rect_.width) {
+                COLORREF mc = (m.type == MarkerType::AppSdkEvent) ? RGB(255, 159, 10) : RGB(10, 132, 255);
+                draw_rounded_box(hdc, mx - 3, timeline_bar_rect_.y + 6, 6, timeline_bar_rect_.height - 12, 4, mc, mc);
             }
         }
 
-        // Draw playhead line
-        int px = trc.left + static_cast<int>(((snap.playhead_ms - min_t) * (trc.right - trc.left)) / span);
-        px = std::clamp<int>(px, trc.left, trc.right - 2);
-        RECT prc{px - 1, trc.top, px + 2, trc.bottom};
-        HBRUSH pbrush = CreateSolidBrush(RGB(239, 68, 68));
-        FillRect(hdc, &prc, pbrush);
-        DeleteObject(pbrush);
+        int px = timeline_bar_rect_.x + static_cast<int>(((snap.playhead_ms - min_t) * timeline_bar_rect_.width) / span);
+        px = std::clamp(px, timeline_bar_rect_.x + 2, timeline_bar_rect_.x + timeline_bar_rect_.width - 4);
+        draw_rounded_box(hdc, px - 1, timeline_bar_rect_.y + 2, 3, timeline_bar_rect_.height - 4, 2, RGB(255, 69, 58), RGB(255, 69, 58));
     }
 
     SelectObject(hdc, old_font);
     DeleteObject(hFont);
-    SelectObject(hdc, old_brush);
-    SelectObject(hdc, old_pen);
-    DeleteObject(border_pen);
 #else
     (void)hdc_ptr;
     (void)width;

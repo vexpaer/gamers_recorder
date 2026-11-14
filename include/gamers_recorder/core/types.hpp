@@ -8,7 +8,7 @@
 
 namespace gamers_recorder {
 
-inline constexpr const char* kAppVersion = "0.1.0";
+inline constexpr const char* kAppVersion = "0.1.1";
 inline constexpr const char* kAppName = "gamers_recorder";
 inline constexpr const char* kIpcPipeName = R"(\\.\pipe\gamers_recorder_events)";
 

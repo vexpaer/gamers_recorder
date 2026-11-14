@@ -1,5 +1,6 @@
 #include "gamers_recorder/ui/tray_controller.hpp"
 
+#include <cmath>
 #include <cstring>
 
 #ifdef _WIN32
@@ -16,6 +17,117 @@ namespace gamers_recorder {
 namespace {
 constexpr uint32_t kTrayIconId = 1;
 constexpr uint32_t kWmTrayCallback = 0x8000 + 42;  // WM_APP + 42
+
+#ifdef _WIN32
+std::wstring utf8_to_wide(const std::string& str) {
+    if (str.empty()) return L"";
+    int len = MultiByteToWideChar(CP_UTF8, 0, str.c_str(), -1, nullptr, 0);
+    if (len <= 0) return L"";
+    std::wstring out(static_cast<size_t>(len - 1), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, str.c_str(), -1, out.data(), len);
+    return out;
+}
+
+// Renders a crisp 32x32 projector/camera squircle icon (📽️) with a live status badge dot
+HICON create_projector_app_icon(RecordingState state) {
+    constexpr int kSize = 32;
+    BITMAPV5HEADER bi{};
+    bi.bV5Size = sizeof(BITMAPV5HEADER);
+    bi.bV5Width = kSize;
+    bi.bV5Height = -kSize;  // Top-down
+    bi.bV5Planes = 1;
+    bi.bV5BitCount = 32;
+    bi.bV5Compression = BI_BITFIELDS;
+    bi.bV5RedMask = 0x00FF0000;
+    bi.bV5GreenMask = 0x0000FF00;
+    bi.bV5BlueMask = 0x000000FF;
+    bi.bV5AlphaMask = 0xFF000000;
+
+    HDC hdc = GetDC(nullptr);
+    void* bits = nullptr;
+    HBITMAP hColor = CreateDIBSection(hdc, reinterpret_cast<BITMAPINFO*>(&bi), DIB_RGB_COLORS, &bits, nullptr, 0);
+    ReleaseDC(nullptr, hdc);
+    if (!hColor || !bits) {
+        return LoadIcon(nullptr, IDI_APPLICATION);
+    }
+
+    auto* px = static_cast<uint32_t*>(bits);
+    auto make_argb = [](uint8_t a, uint8_t r, uint8_t g, uint8_t b) -> uint32_t {
+        return (static_cast<uint32_t>(a) << 24) | (static_cast<uint32_t>(r) << 16) |
+               (static_cast<uint32_t>(g) << 8) | static_cast<uint32_t>(b);
+    };
+
+    // Status dot color
+    uint8_t dot_r = 48, dot_g = 209, dot_b = 88;  // Apple green (Background)
+    if (state == RecordingState::ManualRecording) {
+        dot_r = 255; dot_g = 69; dot_b = 58;     // Apple red
+    } else if (state == RecordingState::Paused) {
+        dot_r = 255; dot_g = 159; dot_b = 10;    // Apple amber
+    } else if (state == RecordingState::Idle) {
+        dot_r = 142; dot_g = 142; dot_b = 147;   // Apple gray
+    } else if (state == RecordingState::Error || state == RecordingState::LowDiskSpace) {
+        dot_r = 255; dot_g = 214; dot_b = 10;
+    }
+
+    for (int y = 0; y < kSize; ++y) {
+        for (int x = 0; x < kSize; ++x) {
+            uint32_t color = 0x00000000;
+
+            // Rounded squircle (2..29)
+            if (x >= 2 && x <= 29 && y >= 2 && y <= 29) {
+                int cx = (x < 7) ? 7 : (x > 24 ? 24 : x);
+                int cy = (y < 7) ? 7 : (y > 24 ? 24 : y);
+                int dist2 = (x - cx) * (x - cx) + (y - cy) * (y - cy);
+                if (dist2 <= 25) {
+                    color = make_argb(255, 22, 22, 28);
+                    // Subtle top border highlight
+                    if (dist2 >= 18) {
+                        color = make_argb(255, 48, 48, 60);
+                    }
+                }
+            }
+
+            // Two film reels on top of projector (📽️)
+            int d_reel1 = (x - 10) * (x - 10) + (y - 10) * (y - 10);
+            int d_reel2 = (x - 18) * (x - 18) + (y - 10) * (y - 10);
+            if ((d_reel1 <= 13 && d_reel1 >= 3) || (d_reel2 <= 13 && d_reel2 >= 3)) {
+                color = make_argb(255, 245, 245, 247);
+            }
+
+            // Projector body (7..20, 14..22)
+            if (x >= 7 && x <= 20 && y >= 14 && y <= 22) {
+                color = make_argb(255, 245, 245, 247);
+            }
+
+            // Projector lens cone (21..25, 15..21)
+            if (x >= 21 && x <= 25 && y >= 15 && y <= 21) {
+                color = make_argb(255, 10, 132, 255);
+            }
+
+            // Live status badge dot at bottom-right (center 25, 25, radius 5)
+            int d_dot = (x - 25) * (x - 25) + (y - 25) * (y - 25);
+            if (d_dot <= 25) {
+                color = make_argb(255, dot_r, dot_g, dot_b);
+            } else if (d_dot <= 34) {
+                color = make_argb(255, 14, 14, 18);
+            }
+
+            px[y * kSize + x] = color;
+        }
+    }
+
+    HBITMAP hMask = CreateBitmap(kSize, kSize, 1, 1, nullptr);
+    ICONINFO ii{};
+    ii.fIcon = TRUE;
+    ii.hbmMask = hMask;
+    ii.hbmColor = hColor;
+    HICON hIcon = CreateIconIndirect(&ii);
+    DeleteObject(hMask);
+    DeleteObject(hColor);
+    return hIcon ? hIcon : LoadIcon(nullptr, IDI_APPLICATION);
+}
+#endif
+
 }  // namespace
 
 TrayController::TrayController() = default;
@@ -34,15 +146,20 @@ bool TrayController::initialize(uint64_t owner_hwnd, RecordingState initial_stat
 
 #ifdef _WIN32
     if (owner_hwnd != 0) {
-        NOTIFYICONDATAA nid{};
+        HICON icon = create_projector_app_icon(initial_state);
+        SendMessageW(reinterpret_cast<HWND>(owner_hwnd), WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(icon));
+        SendMessageW(reinterpret_cast<HWND>(owner_hwnd), WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(icon));
+
+        NOTIFYICONDATAW nid{};
         nid.cbSize = sizeof(nid);
         nid.hWnd = reinterpret_cast<HWND>(owner_hwnd);
         nid.uID = kTrayIconId;
         nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
         nid.uCallbackMessage = kWmTrayCallback;
-        nid.hIcon = LoadIcon(nullptr, IDI_APPLICATION);
-        std::strncpy(nid.szTip, tooltip_text().c_str(), sizeof(nid.szTip) - 1);
-        Shell_NotifyIconA(NIM_ADD, &nid);
+        nid.hIcon = icon;
+        std::wstring wtip = utf8_to_wide(tooltip_text());
+        std::wcsncpy(nid.szTip, wtip.c_str(), sizeof(nid.szTip) / sizeof(wchar_t) - 1);
+        Shell_NotifyIconW(NIM_ADD, &nid);
         WTSRegisterSessionNotification(reinterpret_cast<HWND>(owner_hwnd), NOTIFY_FOR_THIS_SESSION);
     }
 #endif
@@ -55,11 +172,11 @@ void TrayController::shutdown() {
 #ifdef _WIN32
     if (owner_hwnd_ != 0) {
         WTSUnRegisterSessionNotification(reinterpret_cast<HWND>(owner_hwnd_));
-        NOTIFYICONDATAA nid{};
+        NOTIFYICONDATAW nid{};
         nid.cbSize = sizeof(nid);
         nid.hWnd = reinterpret_cast<HWND>(owner_hwnd_);
         nid.uID = kTrayIconId;
-        Shell_NotifyIconA(NIM_DELETE, &nid);
+        Shell_NotifyIconW(NIM_DELETE, &nid);
     }
 #endif
     initialized_ = false;
@@ -70,30 +187,31 @@ void TrayController::update_state(RecordingState state, const std::string& statu
     state_ = state;
     std::string state_label;
     switch (state) {
-        case RecordingState::Idle: state_label = "Idle (Recording Off)"; break;
-        case RecordingState::BackgroundRecording: state_label = "Background Recording Active"; break;
-        case RecordingState::ManualRecording: state_label = "Manual Recording Active"; break;
-        case RecordingState::Paused: state_label = "Recording Paused"; break;
-        case RecordingState::Error: state_label = "Error"; break;
-        case RecordingState::LowDiskSpace: state_label = "Warning: Low Disk Space"; break;
+        case RecordingState::Idle: state_label = "未录制"; break;
+        case RecordingState::BackgroundRecording: state_label = "后台录制中"; break;
+        case RecordingState::ManualRecording: state_label = "手动录制中"; break;
+        case RecordingState::Paused: state_label = "已暂停"; break;
+        case RecordingState::Error: state_label = "异常"; break;
+        case RecordingState::LowDiskSpace: state_label = "磁盘空间不足"; break;
     }
-    tooltip_ = "gamers_recorder - " + state_label;
+    tooltip_ = "📽️ Gamers Recorder · " + state_label;
     if (!status_detail.empty()) {
         tooltip_ += " (" + status_detail + ")";
     }
 
 #ifdef _WIN32
     if (initialized_ && owner_hwnd_ != 0) {
-        NOTIFYICONDATAA nid{};
+        HICON icon = create_projector_app_icon(state);
+        NOTIFYICONDATAW nid{};
         nid.cbSize = sizeof(nid);
         nid.hWnd = reinterpret_cast<HWND>(owner_hwnd_);
         nid.uID = kTrayIconId;
         nid.uFlags = NIF_TIP | NIF_ICON;
-        nid.hIcon = (state == RecordingState::Error || state == RecordingState::LowDiskSpace)
-                        ? LoadIcon(nullptr, IDI_WARNING)
-                        : LoadIcon(nullptr, IDI_APPLICATION);
-        std::strncpy(nid.szTip, tooltip_.c_str(), sizeof(nid.szTip) - 1);
-        Shell_NotifyIconA(NIM_MODIFY, &nid);
+        nid.hIcon = icon;
+        std::wstring wtip = utf8_to_wide(tooltip_);
+        std::wcsncpy(nid.szTip, wtip.c_str(), sizeof(nid.szTip) / sizeof(wchar_t) - 1);
+        Shell_NotifyIconW(NIM_MODIFY, &nid);
+        DestroyIcon(icon);
     }
 #endif
 }
@@ -113,16 +231,16 @@ std::vector<TrayMenuItem> TrayController::build_context_menu_items() const {
     bool is_rec = (state_ == RecordingState::BackgroundRecording || state_ == RecordingState::ManualRecording);
     bool is_paused = (state_ == RecordingState::Paused);
     return {
-        {TrayMenuCommand::OpenReplay, "Open Replay", true},
-        {TrayMenuCommand::ToggleFloatingHud, "Show / Hide Floating HUD (Ctrl+Shift+Space)", true},
-        {TrayMenuCommand::ToggleRecording, is_rec ? "Stop Recording (Ctrl+F11)" : "Start Recording (Ctrl+F11)", true},
-        {TrayMenuCommand::TogglePauseResume, is_paused ? "Resume Recording (Ctrl+Shift+F10)" : "Pause Recording (Ctrl+Shift+F10)", is_rec || is_paused},
-        {TrayMenuCommand::SaveRecentClip, "Save Recent Clip (Ctrl+Shift+F11)", true},
-        {TrayMenuCommand::AddMarker, "Add Timeline Marker (Ctrl+F12)", true},
-        {TrayMenuCommand::TakeScreenshot, "Take Screenshot (Ctrl+Shift+S)", true},
-        {TrayMenuCommand::OpenRecordingsManager, "Open Recordings & Screenshots Manager", true},
-        {TrayMenuCommand::OpenSettings, "Settings", true},
-        {TrayMenuCommand::ExitApp, "Exit gamers_recorder", true}
+        {TrayMenuCommand::OpenReplay, "打开回放与剪辑", true},
+        {TrayMenuCommand::ToggleFloatingHud, "悬浮控制面板\tCtrl+Shift+Space", true},
+        {TrayMenuCommand::ToggleRecording, is_rec ? "停止手动录制\tCtrl+F11" : "开始手动录制\tCtrl+F11", true},
+        {TrayMenuCommand::TogglePauseResume, is_paused ? "恢复录制\tCtrl+Shift+F10" : "暂停录制\tCtrl+Shift+F10", is_rec || is_paused},
+        {TrayMenuCommand::SaveRecentClip, "保存最近 30 秒\tCtrl+Shift+F11", true},
+        {TrayMenuCommand::AddMarker, "添加时间轴标记\tCtrl+F12", true},
+        {TrayMenuCommand::TakeScreenshot, "屏幕截图\tCtrl+Shift+S", true},
+        {TrayMenuCommand::OpenRecordingsManager, "媒体库", true},
+        {TrayMenuCommand::OpenSettings, "偏好设置", true},
+        {TrayMenuCommand::ExitApp, "退出 Gamers Recorder", true}
     };
 }
 
@@ -134,10 +252,11 @@ void TrayController::show_context_menu(int32_t screen_x, int32_t screen_y) {
     auto items = build_context_menu_items();
     for (const auto& item : items) {
         if (item.command == TrayMenuCommand::OpenRecordingsManager || item.command == TrayMenuCommand::ExitApp) {
-            AppendMenuA(hMenu, MF_SEPARATOR, 0, nullptr);
+            AppendMenuW(hMenu, MF_SEPARATOR, 0, nullptr);
         }
         UINT flags = MF_STRING | (item.enabled ? MF_ENABLED : MF_GRAYED);
-        AppendMenuA(hMenu, flags, static_cast<UINT_PTR>(item.command), item.label.c_str());
+        std::wstring wlabel = utf8_to_wide(item.label);
+        AppendMenuW(hMenu, flags, static_cast<UINT_PTR>(item.command), wlabel.c_str());
     }
     SetForegroundWindow(reinterpret_cast<HWND>(owner_hwnd_));
     UINT selected = TrackPopupMenu(
@@ -167,15 +286,17 @@ bool TrayController::show_balloon_notification(const std::string& title, const s
 #ifdef _WIN32
     std::lock_guard<std::mutex> lock(mutex_);
     if (!initialized_ || owner_hwnd_ == 0) return true;
-    NOTIFYICONDATAA nid{};
+    NOTIFYICONDATAW nid{};
     nid.cbSize = sizeof(nid);
     nid.hWnd = reinterpret_cast<HWND>(owner_hwnd_);
     nid.uID = kTrayIconId;
     nid.uFlags = NIF_INFO;
     nid.dwInfoFlags = is_warning ? NIIF_WARNING : NIIF_INFO;
-    std::strncpy(nid.szInfoTitle, title.c_str(), sizeof(nid.szInfoTitle) - 1);
-    std::strncpy(nid.szInfo, body.c_str(), sizeof(nid.szInfo) - 1);
-    return Shell_NotifyIconA(NIM_MODIFY, &nid) != FALSE;
+    std::wstring wtitle = utf8_to_wide(title);
+    std::wstring wbody = utf8_to_wide(body);
+    std::wcsncpy(nid.szInfoTitle, wtitle.c_str(), sizeof(nid.szInfoTitle) / sizeof(wchar_t) - 1);
+    std::wcsncpy(nid.szInfo, wbody.c_str(), sizeof(nid.szInfo) / sizeof(wchar_t) - 1);
+    return Shell_NotifyIconW(NIM_MODIFY, &nid) != FALSE;
 #else
     (void)title;
     (void)body;

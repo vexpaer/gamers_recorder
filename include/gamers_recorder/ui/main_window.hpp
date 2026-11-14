@@ -38,15 +38,16 @@ enum class UiControlId : uint32_t {
     LibFilterClips = 202,
     LibFilterScreenshots = 203,
     LibCleanupCache = 204,
-    LibOpenSessionBase = 210,     // 210..219
-    LibQuickClipSessionBase = 220,// 220..229
-    LibEditClipBase = 230,        // 230..239
-    LibExportClipBase = 240,      // 240..249
-    LibShareClipBase = 250,       // 250..259
-    LibCopyClipBase = 260,        // 260..269
-    LibDeleteClipBase = 270,      // 270..279
-    LibCopyShotBase = 280,        // 280..289
-    LibDeleteShotBase = 290,      // 290..299
+    LibOpenFolder = 205,
+    LibOpenSessionBase = 210,
+    LibQuickClipSessionBase = 220,
+    LibEditClipBase = 230,
+    LibExportClipBase = 240,
+    LibShareClipBase = 250,
+    LibCopyClipBase = 260,
+    LibDeleteClipBase = 270,
+    LibCopyShotBase = 280,
+    LibDeleteShotBase = 290,
 
     // Clip Editor & Timeline Actions
     EdPrevEvent = 300,
@@ -70,7 +71,7 @@ enum class UiControlId : uint32_t {
     EdRevokeShare = 322,
     EdCloseShareModal = 323,
 
-    // Settings Interactive Toggles
+    // Settings Interactive Toggles & Selectors
     SetCycleRecordingMode = 400,
     SetCycleCaptureTarget = 401,
     SetCycleResolution = 402,
@@ -104,6 +105,7 @@ struct UiClickableButton {
     bool primary = false;
     bool danger = false;
     bool active = false;
+    bool is_toggle = false;
 };
 
 class MainWindow {
@@ -183,10 +185,10 @@ private:
     bool visible_ = false;
     MainViewTab active_tab_ = MainViewTab::Library;
     int32_t library_filter_mode_ = 0;  // 0=All, 1=Sessions, 2=Clips, 3=Screenshots
-    std::string status_banner_ = "就绪 — 后台即时回放已启用，按 Ctrl+Shift+Space 可唤起悬浮面板";
+    std::string status_banner_;
 
     std::vector<UiClickableButton> buttons_;
-    ScreenRect timeline_scrub_rect_{40, 440, 1120, 54};
+    ScreenRect timeline_scrub_rect_{250, 500, 960, 52};
     bool scrubbing_timeline_ = false;
     int32_t hover_x_ = -1;
     int32_t hover_y_ = -1;

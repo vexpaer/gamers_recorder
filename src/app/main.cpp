@@ -36,6 +36,20 @@ int main(int argc, char* argv[]) {
 
     std::filesystem::path app_dir = std::filesystem::current_path() / "gamers_recorder_data";
 #ifdef _WIN32
+    SetProcessDPIAware();
+
+    // Single-instance guard: if already running in tray, bring existing window to front
+    HANDLE single_instance_mutex = CreateMutexW(nullptr, TRUE, L"Local\\GamersRecorderSingleInstanceMutex");
+    if (single_instance_mutex && GetLastError() == ERROR_ALREADY_EXISTS) {
+        if (HWND existing = FindWindowA("GamersRecorderMainWindowClass", nullptr)) {
+            ShowWindow(existing, SW_RESTORE);
+            ShowWindow(existing, SW_SHOW);
+            SetForegroundWindow(existing);
+        }
+        CloseHandle(single_instance_mutex);
+        return 0;
+    }
+
     if (const char* local_appdata = std::getenv("LOCALAPPDATA")) {
         if (local_appdata[0] != '\0') {
             app_dir = std::filesystem::path(local_appdata) / "gamers_recorder";
@@ -49,9 +63,10 @@ int main(int argc, char* argv[]) {
 #ifdef _WIN32
         MessageBoxW(
             nullptr,
-            L"gamers_recorder 初始化失败，请检查本地磁盘权限或数据目录。",
-            L"gamers_recorder 错误",
+            L"gamers_recorder 初始化失败，请检查本地磁盘空间或数据目录权限。",
+            L"gamers_recorder",
             MB_OK | MB_ICONERROR);
+        if (single_instance_mutex) CloseHandle(single_instance_mutex);
 #endif
         return 1;
     }
@@ -68,5 +83,8 @@ int main(int argc, char* argv[]) {
 #endif
 
     orchestrator.shutdown();
+#ifdef _WIN32
+    if (single_instance_mutex) CloseHandle(single_instance_mutex);
+#endif
     return 0;
 }

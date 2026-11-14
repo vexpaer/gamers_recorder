@@ -110,14 +110,12 @@ int main(int argc, char* argv[]) {
     }
 
 #ifdef _WIN32
+    SetProcessDPIAware();
     if (!cli_mode && !uninstall_mode) {
         int resp = MessageBoxW(
             nullptr,
-            L"欢迎安装 gamers_recorder v0.1.0 (Windows 全局即时回放与轻量剪辑软件)！\n\n"
-            L"• 将安装至当前用户目录 (%LOCALAPPDATA%\\Programs\\gamers_recorder)，无需管理员权限\n"
-            L"• 自动配置开机启动与系统托盘常驻\n\n"
-            L"是否立即安装并启动 gamers_recorder？",
-            L"gamers_recorder 安装向导",
+            L"即将安装 📽️ Gamers Recorder 并配置后台即时回放。\n\n是否继续？",
+            L"📽️ Gamers Recorder",
             MB_YESNO | MB_ICONQUESTION);
         if (resp != IDYES) {
             return 0;
@@ -131,8 +129,8 @@ int main(int argc, char* argv[]) {
         if (!cli_mode) {
             MessageBoxW(
                 nullptr,
-                ok ? L"已成功卸载 gamers_recorder 并移除开机自启项。" : L"卸载失败。",
-                L"gamers_recorder 卸载程序",
+                ok ? L"已卸载 Gamers Recorder。" : L"卸载失败。",
+                L"📽️ Gamers Recorder",
                 ok ? MB_OK | MB_ICONINFORMATION : MB_OK | MB_ICONERROR);
         }
 #endif
@@ -147,13 +145,8 @@ int main(int argc, char* argv[]) {
         if (!std::filesystem::exists(installed_exe)) {
             installed_exe = std::filesystem::current_path() / "gamers_recorder.exe";
         }
-        int launch = MessageBoxW(
-            nullptr,
-            L"gamers_recorder v0.1.0 安装成功！\n\n是否立即打开 gamers_recorder 主界面？",
-            L"gamers_recorder 安装完成",
-            MB_YESNO | MB_ICONINFORMATION);
-        if (launch == IDYES && std::filesystem::exists(installed_exe)) {
-            ShellExecuteA(nullptr, "open", installed_exe.string().c_str(), nullptr, target_dir.string().c_str(), SW_SHOWNORMAL);
+        if (std::filesystem::exists(installed_exe)) {
+            ShellExecuteW(nullptr, L"open", installed_exe.wstring().c_str(), nullptr, target_dir.wstring().c_str(), SW_SHOWNORMAL);
         }
     }
 #endif
