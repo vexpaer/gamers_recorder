@@ -8,7 +8,7 @@ Always-on background recording. Zero performance overhead. Pure native C++20.
 [![Release](https://img.shields.io/github/v/release/vexpaer/gamers_recorder?style=flat-square&color=0A84FF&label=release)](https://github.com/vexpaer/gamers_recorder/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/vexpaer/gamers_recorder/ci-release.yml?branch=main&style=flat-square&label=build)](https://github.com/vexpaer/gamers_recorder/actions)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20x64-18181B?style=flat-square)](https://github.com/vexpaer/gamers_recorder/releases/latest)
-[![License](https://img.shields.io/badge/license-MIT-18181B?style=flat-square)](LICENSE)
+[![License](https://img.shields.io/badge/license-MITNC--1.0-18181B?style=flat-square)](LICENSE)
 
 [**Download Installer**](https://github.com/vexpaer/gamers_recorder/releases/latest) · [**Portable ZIP**](https://github.com/vexpaer/gamers_recorder/releases/latest) · [**Game SDK**](include/gamers_recorder/sdk/gamers_recorder_sdk.h)
 
@@ -72,4 +72,4 @@ ctest --test-dir build -C Release --output-on-failure
 
 ## License
 
-[MIT](LICENSE) © Gamers Recorder Contributors
+[MITNC-1.0](LICENSE) © Gamers Recorder Contributors
